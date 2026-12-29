@@ -1,5 +1,5 @@
 import { app } from "@azure/functions";
-import { HttpError } from "../lib/errors";
+import { HttpError, isDatabaseUnavailable } from "../lib/errors";
 import { validateImportRow } from "../lib/csv";
 import { ImportResult, ImportRowInput } from "../shared/types";
 import { bulkCreateBills } from "../lib/db";
@@ -45,6 +45,8 @@ app.http("billsImport", {
         );
         result.inserted = inserted;
       } catch (err) {
+        // Not the rows' fault, so fail the request and let the client offer a retry.
+        if (isDatabaseUnavailable(err)) throw err;
         const message = (err as Error).message ?? "insert_failed";
         for (const v of validRows) {
           result.errors.push({ rowIndex: v.rowIndex, message });

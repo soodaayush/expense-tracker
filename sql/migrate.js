@@ -12,7 +12,27 @@ function requireEnv(name) {
   return value;
 }
 
+// Only ever create databases locally. On Azure a plain CREATE DATABASE makes a paid one, so a typo
+// in SQL_DATABASE could start billing, and the free tier can't be applied afterwards.
+const LOCAL_SERVERS = new Set(["localhost", "127.0.0.1", "::1"]);
+
+function isLocalServer(server) {
+  return LOCAL_SERVERS.has(server.trim().toLowerCase());
+}
+
 const DB_NAME_RE = /^[A-Za-z0-9_-]+$/;
+
+async function ensureLocalDatabase(baseConfig, database) {
+  console.log(`Ensuring database "${database}" exists on ${baseConfig.server}:${baseConfig.port}...`);
+  const masterPool = await sql.connect({ ...baseConfig, database: "master" });
+  try {
+    // Just attempt it and treat "already exists" (1801) as success.
+    await masterPool.request().batch(`CREATE DATABASE [${database}];`);
+  } catch (err) {
+    if (err.number !== 1801) throw err;
+  }
+  await masterPool.close();
+}
 
 async function main() {
   const server = requireEnv("SQL_SERVER");
@@ -36,20 +56,21 @@ async function main() {
     requestTimeout: 30000,
   };
 
-  console.log(`Ensuring database "${database}" exists on ${server}:${port}...`);
-  const masterPool = await sql.connect({ ...baseConfig, database: "master" });
-  try {
-    // Azure SQL Database requires CREATE DATABASE to be the only statement in its batch,
-    // so an `IF DB_ID(...) IS NULL` guard around it isn't reliably enforced there — instead
-    // just attempt creation unconditionally and treat "already exists" as success.
-    await masterPool.request().batch(`CREATE DATABASE [${database}];`);
-  } catch (err) {
-    if (err.number !== 1801) throw err;
-  }
-  await masterPool.close();
+  if (isLocalServer(server)) await ensureLocalDatabase(baseConfig, database);
 
   console.log(`Applying schema to "${database}"...`);
-  const pool = await sql.connect({ ...baseConfig, database });
+  let pool;
+  try {
+    pool = await sql.connect({ ...baseConfig, database });
+  } catch (err) {
+    if (isLocalServer(server)) throw err;
+    throw new Error(
+      `Couldn't open database "${database}" on ${server}: ${err.message}\n` +
+        "This script doesn't create databases on Azure. If it doesn't exist yet, create it in the Azure Portal " +
+        "with the free tier applied, then run this again. If it does exist, check the name, the login and the " +
+        "server's firewall, or wait a minute in case it was paused."
+    );
+  }
   const schemaPath = path.join(__dirname, "schema.sql");
   const schemaText = fs.readFileSync(schemaPath, "utf8");
   const batches = schemaText.split(/^\s*GO\s*$/m).map((b) => b.trim()).filter(Boolean);
@@ -62,7 +83,11 @@ async function main() {
   console.log(`Schema applied (${batches.length} batches).`);
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+module.exports = { isLocalServer };
+
+if (require.main === module) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

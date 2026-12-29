@@ -134,6 +134,20 @@ test("a failed edit is undone and explained", async () => {
   expect(screen.getByText("A-note1")).toBeTruthy();
 });
 
+test("a gateway timeout while loading is explained", async () => {
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) =>
+    url === "/api/bills" ? new Response("Backend call failure", { status: 500 }) : fakeFetch(url, init)
+  );
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  expect((await screen.findByText(/Failed to load bills/)).textContent).toContain("database may be waking up");
+});
+
 test("a failed add is explained and keeps what was typed", async () => {
   await openApp();
   failWrites = true;
