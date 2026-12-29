@@ -12,7 +12,7 @@ A bill tracker I built to replace the spreadsheet I was using to keep track of w
 - Payees and payment methods you can rename, and a rename shows up on every bill that uses it
 - CSV import with column mapping and a preview that flags bad rows, plus CSV export
 - Reports: spending over time, breakdowns by payee and payment method, on-time rate, average days early or late, late payments by payee, spending concentration, month over month change, a watchlist of payees whose bills are creeping up, and your longest current on-time streak
-- Email reminders sent once a day at 9am in your timezone, with a digest of bills due soon
+- Email reminders sent once a day (9am Atlantic Standard Time), with a digest of bills due soon
 - Privacy mode that blurs amounts, and automatic logout after a period of inactivity
 - Passkey accounts (WebAuthn). Sign-up is open, and each account's data is isolated from every other account
 
@@ -87,7 +87,7 @@ If `npm run db:migrate` fails with "Login failed for user 'sa'" and you also hav
 cp notifications-worker/local.settings.json.example notifications-worker/local.settings.json
 ```
 
-Fill in `ACS_CONNECTION_STRING` and `NOTIFICATION_SENDER_EMAIL` from an Azure Communication Services resource with an email domain attached, then run `npm start` inside `notifications-worker/` with Azurite running. The timer only fires once a day, so to test it, temporarily change the schedule in `notifications-worker/src/functions/notificationsSend.ts` to run every minute. Change it back before you commit.
+Fill in `ACS_CONNECTION_STRING` and `NOTIFICATION_SENDER_EMAIL` from an Azure Communication Services resource with an email domain attached, then run `npm start` inside `notifications-worker/` with Azurite running. The timer only fires once a day, so to test it, temporarily change `DAILY_SCHEDULE` in `notifications-worker/src/lib/schedule.ts` to run every minute. Change it back before you commit.
 
 ### Creating an account
 
@@ -100,7 +100,7 @@ You're logged in right away with an empty bill list. Use "Add passkey" in the he
 
 ### Checking a change by hand
 
-There are no automated tests yet, so this is what I click through before calling something done:
+`npm test` runs the automated tests. They cover date handling, CSV validation, reminder timing, and the bills grid against a fake API, but not the database or real passkeys. This is what I click through before calling something done:
 
 1. Create an account and confirm you land on an empty bill list
 2. Add a bill and edit every field inline (click a cell, Enter or blur saves, Escape cancels)
@@ -223,7 +223,7 @@ This is a standalone Function App, separate from the Static Web App.
 
 5. Download the Function App's publish profile and save it as a GitHub secret. The workflows in `.github/workflows/` expect `AZURE_FUNCTIONAPP_PUBLISH_PROFILE_NOTIFICATIONS_STAGING` and `AZURE_FUNCTIONAPP_PUBLISH_PROFILE_NOTIFICATIONS_PROD`. Download a fresh profile after enabling SCM basic auth, since an older one won't work. Also update `app-name` in each workflow to your Function App's name.
 
-The timer runs once a day at 13:00 UTC. That's 9am Atlantic Standard Time, and it's deliberately set to the winter offset so it never fires before 9am local. Each user's local time is checked on every run, so it still works for other timezones, just a few hours off. See the comments in `notificationsSend.ts` for the reasoning.
+The timer runs once a day at 13:00 UTC, for everyone. That's 9am Atlantic Standard Time, 10am during daylight time, and a different hour in other timezones (6am in Vancouver, for example). The Notifications page shows each user their own local time. It's a single run because every run wakes the database and uses up the free allowance. See the comments in `notifications-worker/src/lib/schedule.ts`.
 
 ### 5. Deploy and sign up
 

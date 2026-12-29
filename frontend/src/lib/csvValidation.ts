@@ -1,24 +1,57 @@
 import { BillInput } from "../types/bill";
+import { parseISODate } from "./dateUtils";
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
-export function parseDateFlexible(input: string): string | null {
+export type DateOrder = "mdy" | "dmy";
+
+const SLASH_DATE_RE = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/;
+
+export interface DateOrderGuess {
+  hasSlashDates: boolean;
+  // null when every slash date could be read either way (e.g. 05/06/2026)
+  order: DateOrder | null;
+}
+
+// A number over 12 can't be a month, so one such date settles the order for the whole file.
+export function detectDateOrder(values: string[]): DateOrderGuess {
+  let slashDates = 0;
+  let dayFirst = 0;
+  let monthFirst = 0;
+  for (const value of values) {
+    const match = SLASH_DATE_RE.exec(value.trim());
+    if (!match) continue;
+    slashDates += 1;
+    if (Number(match[1]) > 12) dayFirst += 1;
+    if (Number(match[2]) > 12) monthFirst += 1;
+  }
+  const order = dayFirst === monthFirst ? null : dayFirst > monthFirst ? "dmy" : "mdy";
+  return { hasSlashDates: slashDates > 0, order };
+}
+
+function toRealDate(year: string, month: string, day: string): string | null {
+  const iso = `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
+  return parseISODate(iso) ? iso : null;
+}
+
+export function parseDateFlexible(input: string, order: DateOrder = "mdy"): string | null {
   const trimmed = input.trim();
   if (!trimmed) return null;
 
-  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return parseISODate(trimmed) ? trimmed : null;
 
   const dMonY = trimmed.match(/^(\d{1,2})-([A-Za-z]{3,})-(\d{4})$/);
   if (dMonY) {
     const monthIdx = MONTHS.indexOf(dMonY[2].slice(0, 3).toLowerCase());
     if (monthIdx >= 0) {
-      return `${dMonY[3]}-${String(monthIdx + 1).padStart(2, "0")}-${dMonY[1].padStart(2, "0")}`;
+      return toRealDate(dMonY[3], String(monthIdx + 1), dMonY[1]);
     }
   }
 
-  const mdy = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  if (mdy) {
-    return `${mdy[3]}-${mdy[1].padStart(2, "0")}-${mdy[2].padStart(2, "0")}`;
+  const slash = SLASH_DATE_RE.exec(trimmed);
+  if (slash) {
+    const [, first, second, year] = slash;
+    return order === "dmy" ? toRealDate(year, second, first) : toRealDate(year, first, second);
   }
 
   return null;
@@ -70,7 +103,8 @@ export interface ValidatedRow {
 
 export function normalizeRow(
   raw: Record<string, string>,
-  mapping: Record<TargetField, string | null>
+  mapping: Record<TargetField, string | null>,
+  dateOrder: DateOrder = "mdy"
 ): ValidatedRow {
   const rawPayee = mapping.payee ? raw[mapping.payee] ?? "" : "";
   const rawPaymentMethod = mapping.paymentMethod ? raw[mapping.paymentMethod] ?? "" : "";
@@ -86,7 +120,7 @@ export function normalizeRow(
     return { input: { payee: "", paymentMethod: null, amount: null, dueDate: "", paidDate: null, notes: "" }, valid: false, error: "Payee is required" };
   }
 
-  const dueDate = parseDateFlexible(rawDueDate);
+  const dueDate = parseDateFlexible(rawDueDate, dateOrder);
   if (!dueDate) {
     return { input: { payee, paymentMethod: null, amount: null, dueDate: "", paidDate: null, notes: "" }, valid: false, error: `Unrecognized due date: "${rawDueDate}"` };
   }
@@ -98,7 +132,7 @@ export function normalizeRow(
 
   let paidDate: string | null = null;
   if (rawPaidDate.trim()) {
-    paidDate = parseDateFlexible(rawPaidDate);
+    paidDate = parseDateFlexible(rawPaidDate, dateOrder);
     if (!paidDate) {
       return { input: { payee, paymentMethod, amount, dueDate, paidDate: null, notes: "" }, valid: false, error: `Unrecognized paid date: "${rawPaidDate}"` };
     }

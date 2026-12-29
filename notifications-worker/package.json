@@ -12,7 +12,9 @@
     "clean": "rimraf dist",
     "prestart": "npm run clean && npm run build",
     "start": "func start",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "pretest": "npm run build",
+    "test": "node --test test/schedule.test.js"
   },
   "dependencies": {
     "@azure/communication-email": "^1.1.0",

@@ -4,7 +4,7 @@ import ColumnMapper from "../components/import/ColumnMapper";
 import CsvDropzone from "../components/import/CsvDropzone";
 import ImportPreviewTable from "../components/import/ImportPreviewTable";
 import { IMPORT_CHUNK_SIZE, useImportBills } from "../hooks/useBills";
-import { guessColumnMapping, normalizeRow, TargetField } from "../lib/csvValidation";
+import { DateOrder, detectDateOrder, guessColumnMapping, normalizeRow, TargetField } from "../lib/csvValidation";
 import { BillInput } from "../types/bill";
 
 type Step = "upload" | "map" | "preview" | "importing" | "done";
@@ -29,12 +29,24 @@ export default function ImportPage() {
 
   const importMutation = useImportBills();
 
-  const validatedRows = useMemo(() => rawRows.map((r) => normalizeRow(r, mapping)), [rawRows, mapping]);
+  // null until the user overrides what the file's own dates suggest.
+  const [chosenDateOrder, setChosenDateOrder] = useState<DateOrder | null>(null);
+  const dateGuess = useMemo(() => {
+    const columns = [mapping.dueDate, mapping.paidDate].filter((c): c is string => c !== null);
+    return detectDateOrder(rawRows.flatMap((r) => columns.map((c) => r[c] ?? "")));
+  }, [rawRows, mapping.dueDate, mapping.paidDate]);
+  const dateOrder = chosenDateOrder ?? dateGuess.order ?? "mdy";
+
+  const validatedRows = useMemo(
+    () => rawRows.map((r) => normalizeRow(r, mapping, dateOrder)),
+    [rawRows, mapping, dateOrder]
+  );
 
   function handleParsed(h: string[], rows: Record<string, string>[]) {
     setHeaders(h);
     setRawRows(rows);
     setMapping(guessColumnMapping(h));
+    setChosenDateOrder(null);
     setStep("map");
   }
 
@@ -81,6 +93,20 @@ export default function ImportPage() {
 
       {step === "preview" && (
         <>
+          {dateGuess.hasSlashDates && (
+            <div className="column-mapper">
+              <label>
+                Read dates like 05/06/2026 as
+                <select value={dateOrder} onChange={(e) => setChosenDateOrder(e.target.value as DateOrder)}>
+                  <option value="mdy">Month/Day/Year (May 6)</option>
+                  <option value="dmy">Day/Month/Year (June 5)</option>
+                </select>
+              </label>
+              {dateGuess.order === null && (
+                <p>We couldn't tell which order this file uses. Check the dates below before importing.</p>
+              )}
+            </div>
+          )}
           <ImportPreviewTable rows={validatedRows} />
           <div className="import-actions">
             <button className="btn-link" onClick={() => setStep("map")}>

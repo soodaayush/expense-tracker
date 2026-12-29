@@ -1,0 +1,156 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import App from "./App";
+import { IDLE_TIMEOUT_MS } from "./hooks/useIdleLogout";
+import { Bill } from "./types/bill";
+
+vi.mock("@simplewebauthn/browser", () => ({ startAuthentication: async () => ({}), startRegistration: async () => ({}) }));
+
+let user: string | null;
+let nextLogin: string;
+let failWrites: boolean;
+let bills: Record<string, Bill[]>;
+let writes: { method: string; url: string; body: Partial<Bill> }[];
+
+function bill(owner: string, n: number): Bill {
+  return {
+    id: `${owner}${n}`, payeeId: `p${n}`, payee: `${owner}-payee${n}`, paymentMethodId: null, paymentMethod: null,
+    amount: n * 10, dueDate: `2026-12-0${n}`, paidDate: null, notes: `${owner}-note${n}`, createdAt: "", updatedAt: "",
+  };
+}
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+async function fakeFetch(url: string, init?: RequestInit): Promise<Response> {
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const method = init?.method ?? "GET";
+  if (url === "/api/auth/session") return json({ authenticated: user !== null });
+  if (url === "/api/auth/logout") { user = null; return json({ ok: true }); }
+  if (url === "/api/auth/login/options") return json({});
+  if (url === "/api/auth/login/verify") { user = nextLogin; return json({ verified: true }); }
+  if (url === "/api/payees") return json({ payees: [{ id: "p1", name: "A-payee1" }] });
+  if (url === "/api/payment-methods") return json({ paymentMethods: [] });
+  if (!url.startsWith("/api/bills")) throw new Error(`unexpected request: ${method} ${url}`);
+  if (!user) return json({ error: "unauthorized" }, 401);
+  if (method === "GET") return json({ bills: bills[user] });
+  const body = init?.body ? JSON.parse(init.body as string) : {};
+  writes.push({ method, url, body });
+  if (failWrites) return json({ error: "internal_error" }, 500);
+  const id = url.split("/").pop()!;
+  if (method === "PATCH") bills[user] = bills[user].map((b) => (b.id === id ? { ...b, ...body } : b));
+  if (method === "DELETE") bills[user] = bills[user].filter((b) => b.id !== id);
+  return json({ ok: true });
+}
+
+beforeEach(() => {
+  user = "A";
+  nextLogin = "B";
+  failWrites = false;
+  bills = { A: [bill("A", 1), bill("A", 2)], B: [bill("B", 1)] };
+  writes = [];
+  vi.stubGlobal("fetch", fakeFetch);
+  // Newer Node versions define their own unusable localStorage, which hides jsdom's.
+  vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+async function openApp() {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 5 * 60 * 1000 } } });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  await screen.findByText("A-note1");
+}
+
+const settle = (ms = 150) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+const notesInput = () => screen.getByLabelText<HTMLInputElement>("Notes", { selector: ".cell-input" });
+
+function editNote(from: string, to: string) {
+  fireEvent.click(screen.getByText(from));
+  fireEvent.change(notesInput(), { target: { value: to } });
+}
+
+async function logInAsNextUser() {
+  fireEvent.click(await screen.findByText("Log in with passkey"));
+  // Whatever appears first must already be B's: even a flash of A's cached bills is a leak.
+  expect((await screen.findByText(/^[AB]-note1$/)).textContent).toBe("B-note1");
+}
+
+test("the next account doesn't see the previous one's bills after logout", async () => {
+  await openApp();
+  fireEvent.click(screen.getByText(/^Menu/));
+  fireEvent.click(await screen.findByText("Log out"));
+  await logInAsNextUser();
+});
+
+test("the next account doesn't see the previous one's bills after an idle logout", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  await openApp();
+  await act(() => vi.advanceTimersByTimeAsync(IDLE_TIMEOUT_MS));
+  await logInAsNextUser();
+});
+
+test("an edit in progress survives another save finishing", async () => {
+  await openApp();
+  editNote("A-note1", "first");
+  fireEvent.keyDown(notesInput(), { key: "Enter" });
+  editNote("A-note2", "still typing");
+  await settle();
+  expect(notesInput().value).toBe("still typing");
+  fireEvent.keyDown(notesInput(), { key: "Enter" });
+  await settle();
+  expect(bills.A.map((b) => b.notes)).toEqual(["first", "still typing"]);
+});
+
+test("an edit stays with its bill when the rows above it change", async () => {
+  await openApp();
+  // Newest first, so A2 is above A1 and deleting it shifts A1 up a row.
+  fireEvent.click(screen.getAllByLabelText("Delete row")[0]);
+  fireEvent.click(screen.getByText("Confirm"));
+  editNote("A-note1", "for bill one");
+  await settle();
+  fireEvent.keyDown(notesInput(), { key: "Enter" });
+  await settle();
+  expect(bills.A).toMatchObject([{ id: "A1", notes: "for bill one" }]);
+});
+
+test("a failed edit is undone and explained", async () => {
+  await openApp();
+  failWrites = true;
+  editNote("A-note1", "lost");
+  fireEvent.keyDown(notesInput(), { key: "Enter" });
+  expect((await screen.findByRole("alert")).textContent).toContain("Couldn't save your change to A-payee1");
+  expect(screen.getByText("A-note1")).toBeTruthy();
+});
+
+test("a failed add is explained and keeps what was typed", async () => {
+  await openApp();
+  failWrites = true;
+  fireEvent.click(screen.getAllByLabelText("Payee")[0]);
+  fireEvent.click(await screen.findByRole("button", { name: "A-payee1" }));
+  fireEvent.change(screen.getByPlaceholderText("0.00"), { target: { value: "12.34" } });
+  fireEvent.click(screen.getByText("Select date"));
+  fireEvent.click(await screen.findByRole("button", { name: "Today" }));
+  fireEvent.click(screen.getByText("+ Add bill"));
+  expect((await screen.findByRole("alert")).textContent).toContain("Couldn't add the A-payee1 bill");
+  await waitFor(() => expect(screen.getByPlaceholderText<HTMLInputElement>("0.00").value).toBe("12.34"));
+});
+
+test("marking a bill paid in the evening records the local date", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-12-30T01:00:00Z") });
+  await openApp();
+  fireEvent.click(screen.getAllByText("Mark paid")[0]);
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0].body).toEqual({ paidDate: "2026-12-29" });
+});

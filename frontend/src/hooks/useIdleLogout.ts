@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { logout } from "../api/auth";
+import { endSession } from "./useSession";
 
 // How long the app waits with zero user activity before forcing a logout.
 export const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
@@ -21,7 +22,7 @@ export function useIdleLogout(enabled: boolean, timeoutMs: number = IDLE_TIMEOUT
 
     async function handleIdle() {
       await logout().catch(() => {});
-      queryClient.invalidateQueries({ queryKey: ["session"] });
+      endSession(queryClient);
       navigate("/login", { replace: true });
     }
 
