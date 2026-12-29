@@ -5,6 +5,7 @@ const Module = require("node:module");
 // Run the real timer handler with the database, email and Functions host faked.
 let timer;
 let sent = [];
+let createUpcomingBills = async () => {};
 const user = { userId: "u1", email: "a@example.com", leadDays: 3, sendHour: 9, sendMinute: 0, lastSentLocalDate: null };
 const fakes = {
   "@azure/functions": { app: { timer: (_name, options) => (timer = options) } },
@@ -14,6 +15,7 @@ const fakes = {
     markBillsReminded: async () => {},
     markNotificationCheckDone: async (_id, date) => (user.lastSentLocalDate = date),
     closePool: async () => {},
+    createUpcomingBills: () => createUpcomingBills(),
   },
   "../lib/email": { sendReminderDigest: async (to) => sent.push(to) },
 };
@@ -36,4 +38,16 @@ test("every time zone is reminded exactly once a day, all year", async (t) => {
       assert.equal(sent.length, 1, `${timeZone}, day ${day}: sent ${sent.length}`);
     }
   }
+});
+
+test("reminders still go out if adding recurring bills fails", async () => {
+  createUpcomingBills = async () => {
+    throw new Error("no such procedure");
+  };
+  const errors = [];
+  Object.assign(user, { lastSentLocalDate: null });
+  sent = [];
+  await timer.handler({}, { error: (message) => errors.push(message) });
+  assert.equal(sent.length, 1);
+  assert.equal(errors.length, 1);
 });
