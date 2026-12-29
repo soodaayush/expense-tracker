@@ -10,7 +10,7 @@ A bill tracker I built to replace the spreadsheet I was using to keep track of w
 
 - Editable bills grid with inline editing, quarter switcher, and totals
 - Payees and payment methods you can rename, and a rename shows up on every bill that uses it
-- Recurring bills: choose weekly, every 2 weeks, monthly or yearly when adding a bill, and each later one is added about a month before it's due
+- Recurring bills: choose weekly, every 2 weeks, monthly or yearly when adding a bill, and each later one is added a week before it's due
 - CSV import with column mapping and a preview that flags bad rows, plus CSV export
 - Reports: spending over time, breakdowns by payee and payment method, on-time rate, average days early or late, late payments by payee, spending concentration, month over month change, a watchlist of payees whose bills are creeping up, and your longest current on-time streak
 - Email reminders sent once a day (9am Atlantic Standard Time), with a digest of bills due soon

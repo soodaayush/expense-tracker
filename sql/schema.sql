@@ -257,7 +257,7 @@ BEGIN
 END
 GO
 
--- Adds every recurring bill due within the next 31 days that hasn't been added yet, for one user
+-- Adds every recurring bill due within the next 7 days that hasn't been added yet, for one user
 -- or for everyone. Shared by the API (when a schedule is created) and the daily worker run. Safe
 -- to run any number of times, and catches up if runs were missed.
 CREATE OR ALTER PROCEDURE dbo.CreateUpcomingBills
@@ -267,7 +267,7 @@ AS
 BEGIN
   SET NOCOUNT ON;
   SET XACT_ABORT ON;
-  DECLARE @until DATE = DATEADD(day, 31, ISNULL(@today, CAST(SYSUTCDATETIME() AS DATE)));
+  DECLARE @until DATE = DATEADD(day, 7, ISNULL(@today, CAST(SYSUTCDATETIME() AS DATE)));
   DECLARE @added INT = 1;
 
   -- One occurrence per schedule per pass, until nothing is left to add.
