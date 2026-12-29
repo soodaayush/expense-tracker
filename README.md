@@ -41,7 +41,7 @@ sql/                   Schema, migration script, and local docker-compose
 
 ### What you need
 
-- **Node 20.** Azure Functions Core Tools v4 doesn't work with newer non-LTS Node versions, and you'll get an "incompatible Node.js version" error if you try. There's an `.nvmrc`, so `nvm install && nvm use` picks up the right version.
+- **Node 22.** Azure Functions Core Tools v4 doesn't work with newer non-LTS Node versions, and you'll get an "incompatible Node.js version" error if you try. There's an `.nvmrc`, so `nvm install && nvm use` picks up the right version.
 - **Docker**, for a local SQL Server container. There's no emulator for Azure SQL, so local development runs a real SQL Server in Docker.
 - **A passkey authenticator.** Touch ID, Windows Hello, a phone, or a security key all work. A browser with a virtual authenticator also works for testing.
 
@@ -177,7 +177,7 @@ az sql server firewall-rule create --resource-group <your-resource-group> --serv
 
 `0.0.0.0` to `0.0.0.0` is Azure's special value for "allow Azure services". It doesn't open the server to the internet. If you skip it, the app fails with a generic connection timeout that doesn't mention the firewall. To run the migration from your own machine, also add a rule for your IP.
 
-Apply the schema:
+The migration script never creates a database on Azure, because one made that way isn't on the free tier. Create it first with the command above (or in the Portal with the free offer applied), then apply the schema:
 
 ```bash
 SQL_SERVER=<globally-unique-server-name>.database.windows.net SQL_DATABASE=BillTracker \
@@ -207,7 +207,7 @@ If you add a custom domain later, update `RP_ID` and `ORIGIN`. Passkeys are tied
 This is a standalone Function App, separate from the Static Web App.
 
 1. Create an **Azure Communication Services** resource and an **Email Communication Service** with a domain attached (the free Azure-managed domain works), then connect the domain to the ACS resource.
-2. Create a **Function App** (Node 20). Link Application Insights or you won't be able to see any logs.
+2. Create a **Function App** (Node 22). Link Application Insights or you won't be able to see any logs.
 3. Under Configuration, turn on **SCM Basic Auth Publishing Credentials**, or the GitHub Action can't deploy.
 4. Add these app settings:
 

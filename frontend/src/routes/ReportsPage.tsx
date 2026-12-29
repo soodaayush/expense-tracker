@@ -44,7 +44,7 @@ export default function ReportsPage() {
       </header>
 
       {billsQuery.isLoading && <p>Loading bills…</p>}
-      {billsQuery.isError && <p className="auth-error">Failed to load bills.</p>}
+      {billsQuery.isError && <p className="auth-error">Failed to load bills. {billsQuery.error.message}</p>}
 
       {billsQuery.data && bills.length === 0 && (
         <p className="report-empty">No bills yet — reports will fill in once you add some.</p>

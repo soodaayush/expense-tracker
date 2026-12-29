@@ -4,7 +4,7 @@
   "private": true,
   "main": "dist/src/index.js",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "build": "tsc",
@@ -14,18 +14,18 @@
     "start": "func start",
     "typecheck": "tsc --noEmit",
     "pretest": "npm run build",
-    "test": "node --test test/csv.test.js"
+    "test": "node --test test/csv.test.js test/errors.test.js"
   },
   "dependencies": {
     "@azure/functions": "^4.5.1",
     "@simplewebauthn/server": "^13.1.1",
-    "mssql": "^11.0.1"
+    "mssql": "^12.8.9"
   },
   "devDependencies": {
     "@types/mssql": "^12.3.0",
     "@types/node": "^20.14.0",
     "azure-functions-core-tools": "^4.0.6821",
-    "rimraf": "^6.0.1",
+    "rimraf": "^6.1.7",
     "typescript": "^5.5.4"
   },
   "overrides": {

@@ -10,18 +10,20 @@
     "dev": "swa start http://localhost:5173 --api-location ./api --run \"npm run dev --prefix frontend\"",
     "build": "npm run build --prefix frontend",
     "typecheck": "npm run typecheck --prefix frontend && npm run typecheck --prefix api",
-    "test": "npm test --prefix frontend && npm test --prefix api && npm test --prefix notifications-worker"
+    "test": "npm test --prefix frontend && npm test --prefix api && npm test --prefix notifications-worker && node --test sql/migrate.test.js"
   },
   "devDependencies": {
     "@azure/static-web-apps-cli": "^2.0.2",
     "azurite": "^3.30.0",
-    "mssql": "^11.0.1"
+    "mssql": "^12.8.9"
   },
   "overrides": {
     "adm-zip": "^0.6.1",
     "tmp": "^0.2.7",
     "uuid": "^11.1.1",
     "selfsigned": "^5.5.0",
-    "@azure/msal-node": "^7.1.1"
+    "@azure/msal-node": "^7.1.1",
+    "rimraf": "^6.1.7",
+    "@opentelemetry/instrumentation-http": "^0.222.0"
   }
 }

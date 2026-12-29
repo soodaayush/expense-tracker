@@ -128,9 +128,9 @@ export default function ImportPage() {
           {importMutation.isError ? (
             <>
               <p className="auth-error">
-                Import stopped partway ({(importMutation.error as Error).message}). {importedBeforeThisAttempt}{" "}
-                of {pendingRows.length + importedBeforeThisAttempt} bills were saved before it failed — the rest
-                haven't been sent.
+                Import stopped partway ({(importMutation.error as Error).message}){" "}
+                {importedBeforeThisAttempt + (importMutation.progress?.inserted ?? 0)} of{" "}
+                {pendingRows.length + importedBeforeThisAttempt} bills were saved before it failed.
               </p>
               <button className="btn btn-primary" onClick={handleRetry}>
                 Retry remaining {pendingRows.length - (importMutation.progress?.completedChunks ?? 0) * IMPORT_CHUNK_SIZE} bills
