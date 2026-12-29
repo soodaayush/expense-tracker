@@ -1,6 +1,7 @@
 import { app, InvocationContext, Timer } from "@azure/functions";
 import {
   closePool,
+  createUpcomingBills,
   findBillsNeedingReminder,
   listEnabledNotificationPreferences,
   markBillsReminded,
@@ -14,6 +15,15 @@ app.timer("notificationsSend", {
   handler: async (_myTimer: Timer, context: InvocationContext) => {
     const now = new Date();
     try {
+      // Before the reminders, so a newly added bill can be in today's email. This shares the daily
+      // run because the database is already awake for it.
+      try {
+        await createUpcomingBills();
+      } catch (err) {
+        // Bills are added a month ahead, so tomorrow's run can catch up. Still send reminders.
+        context.error("creating upcoming recurring bills failed", err);
+      }
+
       const users = await listEnabledNotificationPreferences();
 
       for (const user of users) {

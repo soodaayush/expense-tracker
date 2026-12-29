@@ -84,6 +84,9 @@ export default function BillsPage() {
             >
               Export CSV
             </button>
+            <Link to="/recurring" className="nav-menu-item">
+              Recurring Bills
+            </Link>
             <Link to="/payees" className="nav-menu-item">
               Manage Payees
             </Link>

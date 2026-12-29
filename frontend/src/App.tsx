@@ -9,6 +9,7 @@ import LoginPage from "./routes/LoginPage";
 import ManagePayeesPage from "./routes/ManagePayeesPage";
 import ManagePaymentMethodsPage from "./routes/ManagePaymentMethodsPage";
 import NotificationsPage from "./routes/NotificationsPage";
+import RecurringBillsPage from "./routes/RecurringBillsPage";
 import ReportsPage from "./routes/ReportsPage";
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -47,6 +48,14 @@ export default function App() {
           element={
             <ProtectedRoute>
               <ImportPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/recurring"
+          element={
+            <ProtectedRoute>
+              <RecurringBillsPage />
             </ProtectedRoute>
           }
         />

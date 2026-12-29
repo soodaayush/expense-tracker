@@ -1,6 +1,15 @@
 import sql, { ConnectionPool } from "mssql";
 import { randomUUID } from "node:crypto";
-import { Bill, BillInput, BillPatch, NotificationPreferences, Payee, PaymentMethod } from "../shared/types";
+import {
+  Bill,
+  BillInput,
+  BillPatch,
+  Frequency,
+  NotificationPreferences,
+  Payee,
+  PaymentMethod,
+  RecurringBill,
+} from "../shared/types";
 
 export class NotFoundError extends Error {
   statusCode = 404;
@@ -347,6 +356,93 @@ export async function deleteBill(userId: string, id: string): Promise<void> {
   if (result.rowsAffected[0] === 0) throw new NotFoundError("bill_not_found");
 }
 
+// --- Recurring bills ---
+
+const RECURRING_SELECT = `
+  SELECT r.id, p.name AS payee_name, pm.name AS payment_method_name, r.amount, r.notes, r.frequency, r.start_date,
+         dbo.RecurringDueDate(r.start_date, r.frequency, r.next_occurrence) AS next_due_date
+  FROM dbo.RecurringBills r
+  JOIN dbo.Payees p ON p.id = r.payee_id
+  LEFT JOIN dbo.PaymentMethods pm ON pm.id = r.payment_method_id
+  WHERE r.user_id = @userId
+`;
+
+export async function listRecurringBills(userId: string): Promise<RecurringBill[]> {
+  const pool = await getPool();
+  const result = await pool
+    .request()
+    .input("userId", sql.UniqueIdentifier, userId)
+    .query(`${RECURRING_SELECT} ORDER BY p.name, r.created_at`);
+  return result.recordset.map((row) => ({
+    id: row.id,
+    payee: row.payee_name,
+    paymentMethod: row.payment_method_name ?? null,
+    amount: row.amount === null ? null : Number(row.amount),
+    notes: row.notes,
+    frequency: row.frequency,
+    startDate: formatDateOnly(row.start_date),
+    nextDueDate: formatDateOnly(row.next_due_date),
+  }));
+}
+
+// Adds the bill itself plus a schedule for the ones after it. Occurrences between an old first
+// due date and today are skipped, so entering last month's bill doesn't add a pile of overdue ones.
+export async function createRecurringBill(userId: string, input: BillInput, frequency: Frequency): Promise<Bill> {
+  const pool = await getPool();
+  const billId = randomUUID();
+  const payee = await findOrCreatePayeeId(userId, input.payee);
+  const paymentMethodId = input.paymentMethod
+    ? (await findOrCreatePaymentMethodId(userId, input.paymentMethod)).id
+    : null;
+  await pool
+    .request()
+    .input("billId", sql.UniqueIdentifier, billId)
+    .input("recurringId", sql.UniqueIdentifier, randomUUID())
+    .input("userId", sql.UniqueIdentifier, userId)
+    .input("payeeId", sql.UniqueIdentifier, payee.id)
+    .input("paymentMethodId", sql.UniqueIdentifier, paymentMethodId)
+    .input("amount", sql.Decimal(12, 2), input.amount)
+    .input("dueDate", sql.Date, parseDateOnly(input.dueDate))
+    .input("paidDate", sql.Date, input.paidDate ? parseDateOnly(input.paidDate) : null)
+    .input("notes", sql.NVarChar(sql.MAX), input.notes ?? "")
+    .input("frequency", sql.VarChar(10), frequency)
+    .query(
+      `SET XACT_ABORT ON;
+       DECLARE @today DATE = CAST(SYSUTCDATETIME() AS DATE), @next INT = 1;
+       WHILE dbo.RecurringDueDate(@dueDate, @frequency, @next) < @today SET @next += 1;
+
+       BEGIN TRANSACTION;
+       INSERT INTO dbo.Bills (id, user_id, payee_id, payment_method_id, amount, due_date, paid_date, notes)
+       VALUES (@billId, @userId, @payeeId, @paymentMethodId, @amount, @dueDate, @paidDate, @notes);
+       INSERT INTO dbo.RecurringBills (id, user_id, payee_id, payment_method_id, amount, notes, frequency, start_date, next_occurrence)
+       VALUES (@recurringId, @userId, @payeeId, @paymentMethodId, @amount, @notes, @frequency, @dueDate, @next);
+       EXEC dbo.CreateUpcomingBills @userId = @userId;
+       COMMIT TRANSACTION;`
+    );
+  return getBillById(userId, billId);
+}
+
+export async function updateRecurringBillAmount(userId: string, id: string, amount: number | null): Promise<void> {
+  const pool = await getPool();
+  const result = await pool
+    .request()
+    .input("id", sql.UniqueIdentifier, id)
+    .input("userId", sql.UniqueIdentifier, userId)
+    .input("amount", sql.Decimal(12, 2), amount)
+    .query("UPDATE dbo.RecurringBills SET amount = @amount WHERE id = @id AND user_id = @userId");
+  if (result.rowsAffected[0] === 0) throw new NotFoundError("recurring_bill_not_found");
+}
+
+export async function deleteRecurringBill(userId: string, id: string): Promise<void> {
+  const pool = await getPool();
+  const result = await pool
+    .request()
+    .input("id", sql.UniqueIdentifier, id)
+    .input("userId", sql.UniqueIdentifier, userId)
+    .query("DELETE FROM dbo.RecurringBills WHERE id = @id AND user_id = @userId");
+  if (result.rowsAffected[0] === 0) throw new NotFoundError("recurring_bill_not_found");
+}
+
 // --- Payees ---
 // Payees is now the source of truth for a payee's identity (id), not just a denormalized
 // autocomplete list — Bills.payee_id references it, so a rename here is visible on every bill
@@ -460,7 +556,7 @@ export async function deletePayee(userId: string, payeeId: string): Promise<void
       // Closes the race between the count check above and this delete: a bill attached to this
       // payee in between is caught here by the real FK constraint (schema.sql's ON DELETE
       // NO ACTION), not just the app-level check.
-      throw new ConflictError("This payee is now used by one or more bills and can't be deleted");
+      throw new ConflictError("This payee is used by a bill or a recurring bill and can't be deleted");
     }
     throw err;
   }
@@ -563,7 +659,7 @@ export async function deletePaymentMethod(userId: string, id: string): Promise<v
   } catch (err) {
     if (isForeignKeyViolation(err)) {
       // Closes the race between the count check above and this delete, same as deletePayee.
-      throw new ConflictError("This payment method is now used by one or more bills and can't be deleted");
+      throw new ConflictError("This payment method is used by a bill or a recurring bill and can't be deleted");
     }
     throw err;
   }

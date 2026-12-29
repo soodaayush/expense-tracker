@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import App from "./App";
 import { IDLE_TIMEOUT_MS } from "./hooks/useIdleLogout";
 import { Bill } from "./types/bill";
+import { RecurringBill } from "./types/recurringBill";
 
 vi.mock("@simplewebauthn/browser", () => ({ startAuthentication: async () => ({}), startRegistration: async () => ({}) }));
 
@@ -12,6 +13,7 @@ let user: string | null;
 let nextLogin: string;
 let failWrites: boolean;
 let bills: Record<string, Bill[]>;
+let recurring: RecurringBill[];
 let writes: { method: string; url: string; body: Partial<Bill> }[];
 
 function bill(owner: string, n: number): Bill {
@@ -32,6 +34,13 @@ async function fakeFetch(url: string, init?: RequestInit): Promise<Response> {
   if (url === "/api/auth/login/verify") { user = nextLogin; return json({ verified: true }); }
   if (url === "/api/payees") return json({ payees: [{ id: "p1", name: "A-payee1" }] });
   if (url === "/api/payment-methods") return json({ paymentMethods: [] });
+  if (url.startsWith("/api/recurring-bills")) {
+    if (method === "GET") return json({ recurringBills: recurring });
+    writes.push({ method, url, body: init?.body ? JSON.parse(init.body as string) : {} });
+    if (failWrites) return json({ error: "internal_error" }, 500);
+    if (method === "DELETE") recurring = [];
+    return json({ ok: true });
+  }
   if (!url.startsWith("/api/bills")) throw new Error(`unexpected request: ${method} ${url}`);
   if (!user) return json({ error: "unauthorized" }, 401);
   if (method === "GET") return json({ bills: bills[user] });
@@ -50,6 +59,7 @@ beforeEach(() => {
   failWrites = false;
   bills = { A: [bill("A", 1), bill("A", 2)], B: [bill("B", 1)] };
   writes = [];
+  recurring = [];
   vi.stubGlobal("fetch", fakeFetch);
   // Newer Node versions define their own unusable localStorage, which hides jsdom's.
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
@@ -146,6 +156,49 @@ test("a gateway timeout while loading is explained", async () => {
     </QueryClientProvider>
   );
   expect((await screen.findByText(/Failed to load bills/)).textContent).toContain("database may be waking up");
+});
+
+async function fillInMonthlyBill() {
+  fireEvent.click(screen.getAllByLabelText("Payee")[0]);
+  fireEvent.click(await screen.findByRole("button", { name: "A-payee1" }));
+  fireEvent.click(screen.getByText("Select date"));
+  fireEvent.click(await screen.findByRole("button", { name: "Today" }));
+  fireEvent.change(screen.getByLabelText("Repeat"), { target: { value: "monthly" } });
+  fireEvent.click(screen.getByText("+ Add bill"));
+}
+
+test("adding a repeating bill creates a schedule and resets the form", async () => {
+  await openApp();
+  await fillInMonthlyBill();
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]).toMatchObject({ method: "POST", url: "/api/recurring-bills", body: { payee: "A-payee1", frequency: "monthly" } });
+  expect(screen.getByLabelText<HTMLSelectElement>("Repeat").value).toBe("");
+});
+
+test("a repeating bill that fails to save keeps its repeat setting", async () => {
+  await openApp();
+  failWrites = true;
+  await fillInMonthlyBill();
+  await screen.findByRole("alert");
+  expect(screen.getByLabelText<HTMLSelectElement>("Repeat").value).toBe("monthly");
+});
+
+test("a recurring bill can be repriced and stopped", async () => {
+  recurring = [
+    { id: "r1", payee: "Claude", paymentMethod: null, amount: 20, notes: "", frequency: "monthly", startDate: "2027-01-03", nextDueDate: "2027-02-03" },
+  ];
+  await openApp();
+  fireEvent.click(screen.getByText(/^Menu/));
+  fireEvent.click(await screen.findByText("Recurring Bills"));
+  await screen.findByText("Monthly on the 3rd");
+  fireEvent.click(screen.getByText("$20.00"));
+  const amount = screen.getByLabelText("Amount for Claude");
+  fireEvent.change(amount, { target: { value: "25" } });
+  fireEvent.keyDown(amount, { key: "Enter" });
+  await waitFor(() => expect(writes[0]).toEqual({ method: "PATCH", url: "/api/recurring-bills/r1", body: { amount: 25 } }));
+  fireEvent.click(screen.getByText("Stop"));
+  fireEvent.click(screen.getByText("Confirm"));
+  await screen.findByText("No recurring bills yet.");
 });
 
 test("a failed add is explained and keeps what was typed", async () => {

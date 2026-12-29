@@ -33,6 +33,20 @@ export interface BillInput {
 
 export type BillPatch = Partial<BillInput>;
 
+export const FREQUENCIES = ["weekly", "biweekly", "monthly", "yearly"] as const;
+export type Frequency = (typeof FREQUENCIES)[number];
+
+export interface RecurringBill {
+  id: string;
+  payee: string;
+  paymentMethod: string | null;
+  amount: number | null;
+  notes: string;
+  frequency: Frequency;
+  startDate: string;
+  nextDueDate: string; // due date of the next bill that hasn't been added yet
+}
+
 export interface ImportRowInput {
   payee: string;
   paymentMethod: string | null;

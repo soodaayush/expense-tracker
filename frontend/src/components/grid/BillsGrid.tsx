@@ -13,7 +13,9 @@ import { useAddPayee, usePayeesQuery } from "../../hooks/usePayees";
 import { useAddPaymentMethod, usePaymentMethodsQuery } from "../../hooks/usePaymentMethods";
 import { formatQuarterLabel, quarterKey, todayISO } from "../../lib/dateUtils";
 import { sanitizeAmountInput } from "../../lib/numberInput";
+import { FREQUENCY_LABELS } from "../../lib/recurrence";
 import { Bill } from "../../types/bill";
+import { Frequency } from "../../types/recurringBill";
 import ComboSelect from "./ComboSelect";
 import DatePicker from "./DatePicker";
 import EditableCell from "./EditableCell";
@@ -150,7 +152,15 @@ const columns: ColumnDef<Bill>[] = [
 
 type StatusFilter = "all" | "unpaid" | "paid";
 
-const emptyDraft = { payee: "", paymentMethod: "", amount: "", dueDate: "", paidDate: "", notes: "" };
+const emptyDraft = {
+  payee: "",
+  paymentMethod: "",
+  amount: "",
+  dueDate: "",
+  paidDate: "",
+  notes: "",
+  repeat: "" as Frequency | "",
+};
 
 export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; censored?: boolean }) {
   const updateBill = useUpdateBill(({ id }) =>
@@ -172,6 +182,7 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
             dueDate: input.dueDate,
             paidDate: input.paidDate ?? "",
             notes: input.notes,
+            repeat: input.repeat ?? "",
           }
         : current
     );
@@ -294,6 +305,7 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
       dueDate: draft.dueDate,
       paidDate: draft.paidDate === "" ? null : draft.paidDate,
       notes: draft.notes,
+      repeat: draft.repeat === "" ? null : draft.repeat,
     });
     setFocusQuarter(quarterKey(draft.dueDate));
     setDraft(emptyDraft);
@@ -409,6 +421,21 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
             value={draft.notes}
             onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
           />
+        </div>
+        <div className="field">
+          <label htmlFor="add-repeat">Repeat</label>
+          <select
+            id="add-repeat"
+            value={draft.repeat}
+            onChange={(e) => setDraft({ ...draft, repeat: e.target.value as Frequency | "" })}
+          >
+            <option value="">Doesn't repeat</option>
+            {Object.entries(FREQUENCY_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
         </div>
         <div className="field">
           <button className="btn btn-primary" onClick={handleAdd}>

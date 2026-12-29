@@ -1,9 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { createBill, deleteBill, fetchBills, importBills, updateBill } from "../api/bills";
+import { createRecurringBill } from "../api/recurringBills";
 import { PAYEES_KEY } from "./usePayees";
 import { PAYMENT_METHODS_KEY } from "./usePaymentMethods";
+import { RECURRING_BILLS_KEY } from "./useRecurringBills";
 import { Bill, BillInput, BillPatch, ImportResult } from "../types/bill";
+import { Frequency } from "../types/recurringBill";
 
 export const BILLS_KEY = ["bills"];
 
@@ -64,10 +67,17 @@ function useOptimisticMutation<TVariables>(
   });
 }
 
-export function useCreateBill(onError?: (input: BillInput) => void) {
-  return useOptimisticMutation<BillInput>(
-    (input) => createBill(input),
-    (bills, input) => [
+export type NewBill = BillInput & { repeat: Frequency | null };
+
+export function useCreateBill(onError?: (input: NewBill) => void) {
+  const queryClient = useQueryClient();
+  return useOptimisticMutation<NewBill>(
+    async ({ repeat, ...input }) => {
+      if (!repeat) return createBill(input);
+      await createRecurringBill(input, repeat);
+      queryClient.invalidateQueries({ queryKey: RECURRING_BILLS_KEY });
+    },
+    (bills, { repeat: _repeat, ...input }) => [
       ...bills,
       {
         id: `temp-${Date.now()}`,
