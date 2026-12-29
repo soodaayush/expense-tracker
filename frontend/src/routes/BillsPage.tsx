@@ -106,7 +106,7 @@ export default function BillsPage() {
       <TotalsBar bills={billsQuery.data ?? []} censored={privacyMode} />
 
       {billsQuery.isLoading && <p>Loading bills…</p>}
-      {billsQuery.isError && <p className="auth-error">Failed to load bills.</p>}
+      {billsQuery.isError && <p className="auth-error">Failed to load bills. {billsQuery.error.message}</p>}
       {billsQuery.data && <BillsGrid bills={billsQuery.data} censored={privacyMode} />}
     </div>
   );

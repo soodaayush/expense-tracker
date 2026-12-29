@@ -71,7 +71,7 @@ export default function NotificationsPage() {
       </header>
 
       {preferencesQuery.isLoading && <p>Loading…</p>}
-      {preferencesQuery.isError && <p className="auth-error">Failed to load preferences.</p>}
+      {preferencesQuery.isError && <p className="auth-error">Failed to load preferences. {preferencesQuery.error.message}</p>}
       {message && (message.error ? <p className="auth-error">{message.text}</p> : <p className="page-message">{message.text}</p>)}
 
       {loaded && (
