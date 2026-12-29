@@ -8,24 +8,30 @@ import { useSession } from "../hooks/useSession";
 import { useBillsQuery } from "../hooks/useBills";
 import { usePrivacyMode } from "../hooks/usePrivacyMode";
 import { billsToCsv, downloadCsv } from "../lib/csvExport";
+import { todayISO } from "../lib/dateUtils";
 
 export default function BillsPage() {
   const navigate = useNavigate();
-  const { displayName, refresh } = useSession();
+  const { displayName, endSession } = useSession();
   const billsQuery = useBillsQuery();
   const [addingPasskey, setAddingPasskey] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const { privacyMode, toggle: togglePrivacyMode } = usePrivacyMode();
 
   async function handleLogout() {
-    await logout();
-    await refresh();
+    try {
+      await logout();
+    } catch {
+      setMessage("Couldn't log out. You're still signed in, so please try again.");
+      return;
+    }
+    endSession();
     navigate("/login", { replace: true });
   }
 
   function handleExport() {
     if (!billsQuery.data || billsQuery.data.length === 0) return;
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayISO();
     downloadCsv(`bills-export-${today}.csv`, billsToCsv(billsQuery.data));
   }
 

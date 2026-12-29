@@ -4,13 +4,14 @@ import {
   getCoreRowModel,
   getSortedRowModel,
   SortingState,
+  Table,
   useReactTable,
 } from "@tanstack/react-table";
 import { useEffect, useMemo, useState } from "react";
 import { useCreateBill, useDeleteBill, useUpdateBill } from "../../hooks/useBills";
 import { useAddPayee, usePayeesQuery } from "../../hooks/usePayees";
 import { useAddPaymentMethod, usePaymentMethodsQuery } from "../../hooks/usePaymentMethods";
-import { formatQuarterLabel, quarterKey } from "../../lib/dateUtils";
+import { formatQuarterLabel, quarterKey, todayISO } from "../../lib/dateUtils";
 import { sanitizeAmountInput } from "../../lib/numberInput";
 import { Bill } from "../../types/bill";
 import ComboSelect from "./ComboSelect";
@@ -22,21 +23,159 @@ const currency = new Intl.NumberFormat("en-CA", { style: "currency", currency: "
 
 function isPastDue(bill: Bill): boolean {
   if (bill.paidDate) return false;
-  return bill.dueDate < new Date().toISOString().slice(0, 10);
+  return bill.dueDate < todayISO();
 }
 
 function isLatePaid(bill: Bill): boolean {
   return !!bill.paidDate && bill.paidDate > bill.dueDate;
 }
 
+interface GridMeta {
+  payeeOptions: string[];
+  paymentMethodOptions: string[];
+  addPayee: (name: string) => void;
+  addPaymentMethod: (name: string) => void;
+  patch: (id: string, field: string, value: string) => void;
+  remove: (id: string) => void;
+}
+
+function gridMeta(table: Table<Bill>): GridMeta {
+  return table.options.meta as GridMeta;
+}
+
+// Defined once, outside the component: flexRender treats each `cell` function as a component
+// type, so recreating these on render would remount every cell and discard an edit in progress.
+// Anything that changes between renders is read through the table's `meta` instead.
+const columns: ColumnDef<Bill>[] = [
+  {
+    id: "payee",
+    header: "Payee",
+    accessorKey: "payee",
+    enableSorting: true,
+    cell: ({ row, table }) => (
+      <ComboSelect
+        value={row.original.payee}
+        options={gridMeta(table).payeeOptions}
+        label="Payee"
+        onCommit={(v) => gridMeta(table).patch(row.original.id, "payee", v)}
+        onAddOption={(v) => gridMeta(table).addPayee(v)}
+      />
+    ),
+  },
+  {
+    id: "paymentMethod",
+    header: "Payment Method",
+    accessorFn: (b) => b.paymentMethod ?? "",
+    enableSorting: true,
+    cell: ({ row, table }) => (
+      <ComboSelect
+        value={row.original.paymentMethod ?? ""}
+        options={gridMeta(table).paymentMethodOptions}
+        placeholder="—"
+        label="Payment method"
+        allowClear
+        onCommit={(v) => gridMeta(table).patch(row.original.id, "paymentMethod", v)}
+        onAddOption={(v) => gridMeta(table).addPaymentMethod(v)}
+      />
+    ),
+  },
+  {
+    id: "amount",
+    header: "Amount",
+    accessorFn: (b) => b.amount ?? "",
+    enableSorting: true,
+    cell: ({ row, table }) => (
+      <EditableCell
+        type="number"
+        align="right"
+        label="Amount"
+        value={row.original.amount?.toString() ?? ""}
+        displayValue={row.original.amount != null ? currency.format(row.original.amount) : ""}
+        onCommit={(v) => gridMeta(table).patch(row.original.id, "amount", v)}
+      />
+    ),
+  },
+  {
+    id: "dueDate",
+    header: "Due Date",
+    accessorKey: "dueDate",
+    enableSorting: true,
+    cell: ({ row, table }) => (
+      <DatePicker
+        label="Due date"
+        placeholder="Select date"
+        value={row.original.dueDate}
+        onCommit={(v) => gridMeta(table).patch(row.original.id, "dueDate", v)}
+      />
+    ),
+  },
+  {
+    id: "paidDate",
+    header: "Paid Date",
+    accessorFn: (b) => b.paidDate ?? "",
+    enableSorting: true,
+    cell: ({ row, table }) => (
+      <DatePicker
+        label="Paid date"
+        value={row.original.paidDate ?? ""}
+        placeholder="Unpaid"
+        onCommit={(v) => gridMeta(table).patch(row.original.id, "paidDate", v)}
+      />
+    ),
+  },
+  {
+    id: "notes",
+    header: "Notes",
+    accessorKey: "notes",
+    enableSorting: false,
+    cell: ({ row, table }) => (
+      <EditableCell label="Notes" value={row.original.notes} onCommit={(v) => gridMeta(table).patch(row.original.id, "notes", v)} />
+    ),
+  },
+  {
+    id: "actions",
+    header: "",
+    enableSorting: false,
+    cell: ({ row, table }) => (
+      <RowActions
+        bill={row.original}
+        onTogglePaid={() =>
+          gridMeta(table).patch(row.original.id, "paidDate", row.original.paidDate ? "" : todayISO())
+        }
+        onDelete={() => gridMeta(table).remove(row.original.id)}
+      />
+    ),
+  },
+];
+
 type StatusFilter = "all" | "unpaid" | "paid";
 
 const emptyDraft = { payee: "", paymentMethod: "", amount: "", dueDate: "", paidDate: "", notes: "" };
 
 export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; censored?: boolean }) {
-  const updateBill = useUpdateBill();
-  const deleteBill = useDeleteBill();
-  const createBill = useCreateBill();
+  const updateBill = useUpdateBill(({ id }) =>
+    setGridError(`Couldn't save your change to ${billName(id)}, so it was undone. Please try again.`)
+  );
+  const deleteBill = useDeleteBill((id) =>
+    setGridError(`Couldn't delete ${billName(id)}, so it was put back. Please try again.`)
+  );
+  const createBill = useCreateBill((input) => {
+    setGridError(`Couldn't add the ${input.payee} bill. Please try again.`);
+    setFocusQuarter(null);
+    // Give back what was typed, unless the next bill has already been started.
+    setDraft((current) =>
+      current === emptyDraft
+        ? {
+            payee: input.payee,
+            paymentMethod: input.paymentMethod ?? "",
+            amount: input.amount?.toString() ?? "",
+            dueDate: input.dueDate,
+            paidDate: input.paidDate ?? "",
+            notes: input.notes,
+          }
+        : current
+    );
+  });
   const payeesQuery = usePayeesQuery();
   const addPayee = useAddPayee();
   const payeeOptions = (payeesQuery.data ?? []).map((p) => p.name);
@@ -50,7 +189,7 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [draft, setDraft] = useState(emptyDraft);
-  const [addError, setAddError] = useState<string | null>(null);
+  const [gridError, setGridError] = useState<string | null>(null);
 
   const filteredBills = useMemo(() => {
     return bills.filter((bill) => {
@@ -98,7 +237,12 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
     [filteredBills, currentQuarterKey]
   );
 
+  function billName(id: string): string {
+    return bills.find((bill) => bill.id === id)?.payee ?? "that bill";
+  }
+
   function patch(id: string, field: string, value: string) {
+    setGridError(null);
     if (field === "amount") {
       updateBill.mutate({ id, patch: { amount: value === "" ? null : Number(value) } });
     } else if (field === "paidDate") {
@@ -110,118 +254,23 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
     }
   }
 
-  const columns = useMemo<ColumnDef<Bill>[]>(
-    () => [
-      {
-        id: "payee",
-        header: "Payee",
-        accessorKey: "payee",
-        enableSorting: true,
-        cell: ({ row }) => (
-          <ComboSelect
-            value={row.original.payee}
-            options={payeeOptions}
-            label="Payee"
-            onCommit={(v) => patch(row.original.id, "payee", v)}
-            onAddOption={(v) => addPayee.mutate(v)}
-          />
-        ),
-      },
-      {
-        id: "paymentMethod",
-        header: "Payment Method",
-        accessorFn: (b) => b.paymentMethod ?? "",
-        enableSorting: true,
-        cell: ({ row }) => (
-          <ComboSelect
-            value={row.original.paymentMethod ?? ""}
-            options={paymentMethodOptions}
-            placeholder="—"
-            label="Payment method"
-            allowClear
-            onCommit={(v) => patch(row.original.id, "paymentMethod", v)}
-            onAddOption={(v) => addPaymentMethod.mutate(v)}
-          />
-        ),
-      },
-      {
-        id: "amount",
-        header: "Amount",
-        accessorFn: (b) => b.amount ?? "",
-        enableSorting: true,
-        cell: ({ row }) => (
-          <EditableCell
-            type="number"
-            align="right"
-            label="Amount"
-            value={row.original.amount?.toString() ?? ""}
-            displayValue={row.original.amount != null ? currency.format(row.original.amount) : ""}
-            onCommit={(v) => patch(row.original.id, "amount", v)}
-          />
-        ),
-      },
-      {
-        id: "dueDate",
-        header: "Due Date",
-        accessorKey: "dueDate",
-        enableSorting: true,
-        cell: ({ row }) => (
-          <DatePicker
-            label="Due date"
-            placeholder="Select date"
-            value={row.original.dueDate}
-            onCommit={(v) => patch(row.original.id, "dueDate", v)}
-          />
-        ),
-      },
-      {
-        id: "paidDate",
-        header: "Paid Date",
-        accessorFn: (b) => b.paidDate ?? "",
-        enableSorting: true,
-        cell: ({ row }) => (
-          <DatePicker
-            label="Paid date"
-            value={row.original.paidDate ?? ""}
-            placeholder="Unpaid"
-            onCommit={(v) => patch(row.original.id, "paidDate", v)}
-          />
-        ),
-      },
-      {
-        id: "notes",
-        header: "Notes",
-        accessorKey: "notes",
-        enableSorting: false,
-        cell: ({ row }) => (
-          <EditableCell label="Notes" value={row.original.notes} onCommit={(v) => patch(row.original.id, "notes", v)} />
-        ),
-      },
-      {
-        id: "actions",
-        header: "",
-        enableSorting: false,
-        cell: ({ row }) => (
-          <RowActions
-            bill={row.original}
-            onTogglePaid={() =>
-              updateBill.mutate({
-                id: row.original.id,
-                patch: { paidDate: row.original.paidDate ? null : new Date().toISOString().slice(0, 10) },
-              })
-            }
-            onDelete={() => deleteBill.mutate(row.original.id)}
-          />
-        ),
-      },
-    ],
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [updateBill, deleteBill, payeeOptions, addPayee, paymentMethodOptions, addPaymentMethod]
-  );
-
   const table = useReactTable({
     data: quarterBills,
     columns,
+    // Without this, rows are keyed by position, so an open edit could land on a different bill
+    // when rows are added, removed or re-sorted.
+    getRowId: (bill) => bill.id,
+    meta: {
+      payeeOptions,
+      paymentMethodOptions,
+      addPayee: (name) => addPayee.mutate(name),
+      addPaymentMethod: (name) => addPaymentMethod.mutate(name),
+      patch,
+      remove: (id) => {
+        setGridError(null);
+        deleteBill.mutate(id);
+      },
+    } satisfies GridMeta,
     state: { sorting },
     onSortingChange: setSorting,
     getCoreRowModel: getCoreRowModel(),
@@ -229,13 +278,13 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
   });
 
   function handleAdd() {
-    setAddError(null);
+    setGridError(null);
     if (!draft.payee.trim()) {
-      setAddError("Payee is required");
+      setGridError("Payee is required");
       return;
     }
     if (!draft.dueDate) {
-      setAddError("Due date is required");
+      setGridError("Due date is required");
       return;
     }
     createBill.mutate({
@@ -367,9 +416,11 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
           </button>
         </div>
       </div>
-      {addError && (
+      {gridError && (
         <div className="grid-inset">
-          <p className="auth-error">{addError}</p>
+          <p className="auth-error" role="alert">
+            {gridError}
+          </p>
         </div>
       )}
 

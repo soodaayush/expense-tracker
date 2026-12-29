@@ -4,7 +4,7 @@ import { describeAuthError, loginWithPasskey, signup } from "../api/auth";
 import { useSession } from "../hooks/useSession";
 
 export default function LoginPage() {
-  const { authenticated, isLoading, refresh } = useSession();
+  const { authenticated, isLoading, startSession } = useSession();
   const navigate = useNavigate();
 
   const [showSignup, setShowSignup] = useState(false);
@@ -19,7 +19,7 @@ export default function LoginPage() {
     setBusy(true);
     try {
       await loginWithPasskey();
-      await refresh();
+      await startSession();
       navigate("/", { replace: true });
     } catch (err) {
       setError(describeAuthError(err));
@@ -33,7 +33,7 @@ export default function LoginPage() {
     setBusy(true);
     try {
       await signup({ displayName: displayName || undefined });
-      await refresh();
+      await startSession();
       navigate("/", { replace: true });
     } catch (err) {
       setError(describeAuthError(err));

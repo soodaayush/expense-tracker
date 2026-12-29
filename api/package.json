@@ -12,7 +12,9 @@
     "clean": "rimraf dist",
     "prestart": "npm run clean && npm run build",
     "start": "func start",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "pretest": "npm run build",
+    "test": "node --test test/csv.test.js"
   },
   "dependencies": {
     "@azure/functions": "^4.5.1",
@@ -25,5 +27,8 @@
     "azure-functions-core-tools": "^4.0.6821",
     "rimraf": "^6.0.1",
     "typescript": "^5.5.4"
+  },
+  "overrides": {
+    "@azure/msal-node": "^7.1.1"
   }
 }

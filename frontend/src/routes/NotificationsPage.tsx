@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { localSendTime } from "../lib/notificationTime";
 import { useNotificationPreferencesQuery, useUpdateNotificationPreferences } from "../hooks/useNotificationPreferences";
 
 const TIME_ZONES =
   typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : ["UTC"];
 
-// The only send time — no longer a user choice, so these are constants rather than form state.
+// Still stored with the preferences, but the worker sends at one fixed time for everyone (see
+// localSendTime), so these are constants rather than form state.
 // Must match the ALLOWED_SEND_HOURS check in api/src/lib/notificationValidation.ts.
 const FIXED_SEND_HOUR = 9;
 const FIXED_SEND_MINUTE = 0;
@@ -118,7 +120,7 @@ export default function NotificationsPage() {
 
           <p className="settings-hint">
             You'll get one email per bill, sent once, {leadDays === 0 ? "on its due date" : `${leadDays} day${leadDays === 1 ? "" : "s"} before it's due`}
-            {" "}— bundled into a single daily summary sent at 9:00 AM your local time.
+            {" "}— bundled into a single daily summary sent around {localSendTime(timeZone)} in your time zone.
           </p>
 
           <button className="btn btn-primary" onClick={handleSave} disabled={updatePreferences.isPending}>
