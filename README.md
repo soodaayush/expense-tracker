@@ -223,7 +223,7 @@ This is a standalone Function App, separate from the Static Web App.
 
 5. Download the Function App's publish profile and save it as a GitHub secret. The workflows in `.github/workflows/` expect `AZURE_FUNCTIONAPP_PUBLISH_PROFILE_NOTIFICATIONS_STAGING` and `AZURE_FUNCTIONAPP_PUBLISH_PROFILE_NOTIFICATIONS_PROD`. Download a fresh profile after enabling SCM basic auth, since an older one won't work. Also update `app-name` in each workflow to your Function App's name.
 
-The timer runs once a day at 13:00 UTC, for everyone. That's 9am Atlantic Standard Time, 10am during daylight time, and a different hour in other timezones (5am in Vancouver in winter, for example). The Notifications page shows each user their own local time. It's a single run because every run wakes the database and uses up the free allowance. See the comments in `notifications-worker/src/lib/schedule.ts`.
+The timer runs once a day at 13:00 UTC, for everyone. That's 9am Atlantic Standard Time, 10am during daylight time, and a different hour in other timezones (6am in Vancouver, for example). The Notifications page shows each user their own local time. It's a single run because every run wakes the database and uses up the free allowance. See the comments in `notifications-worker/src/lib/schedule.ts`.
 
 ### 5. Deploy and sign up
 
