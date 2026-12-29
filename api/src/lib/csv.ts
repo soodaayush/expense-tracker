@@ -2,6 +2,14 @@ import { BillPatch, ImportRowInput } from "../shared/types";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+// The shape alone lets through 2026-25-12, which the SQL driver rejects (failing every other row
+// in the same import batch), and 2026-02-31, which JS silently rolls over to March.
+function isRealDate(value: string): boolean {
+  if (!DATE_RE.test(value) || value < "0001") return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 export type RowValidation = { ok: true; row: ImportRowInput } | { ok: false; message: string };
 
 export function validateImportRow(raw: unknown): RowValidation {
@@ -14,7 +22,7 @@ export function validateImportRow(raw: unknown): RowValidation {
   if (!payee) return { ok: false, message: "payee is required" };
 
   const dueDate = typeof row.dueDate === "string" ? row.dueDate.trim() : "";
-  if (!DATE_RE.test(dueDate)) return { ok: false, message: "dueDate must be YYYY-MM-DD" };
+  if (!isRealDate(dueDate)) return { ok: false, message: "dueDate must be a real date in YYYY-MM-DD format" };
 
   let amount: number | null = null;
   if (row.amount !== null && row.amount !== undefined && row.amount !== "") {
@@ -26,7 +34,7 @@ export function validateImportRow(raw: unknown): RowValidation {
   let paidDate: string | null = null;
   if (row.paidDate !== null && row.paidDate !== undefined && row.paidDate !== "") {
     const value = String(row.paidDate).trim();
-    if (!DATE_RE.test(value)) return { ok: false, message: "paidDate must be YYYY-MM-DD" };
+    if (!isRealDate(value)) return { ok: false, message: "paidDate must be a real date in YYYY-MM-DD format" };
     paidDate = value;
   }
 
@@ -55,7 +63,7 @@ export function validateBillPatch(raw: unknown): PatchValidation {
 
   if ("dueDate" in row) {
     const dueDate = typeof row.dueDate === "string" ? row.dueDate.trim() : "";
-    if (!DATE_RE.test(dueDate)) return { ok: false, message: "dueDate must be YYYY-MM-DD" };
+    if (!isRealDate(dueDate)) return { ok: false, message: "dueDate must be a real date in YYYY-MM-DD format" };
     patch.dueDate = dueDate;
   }
 
@@ -74,7 +82,7 @@ export function validateBillPatch(raw: unknown): PatchValidation {
       patch.paidDate = null;
     } else {
       const value = String(row.paidDate).trim();
-      if (!DATE_RE.test(value)) return { ok: false, message: "paidDate must be YYYY-MM-DD" };
+      if (!isRealDate(value)) return { ok: false, message: "paidDate must be a real date in YYYY-MM-DD format" };
       patch.paidDate = value;
     }
   }

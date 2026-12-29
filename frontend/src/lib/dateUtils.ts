@@ -20,6 +20,12 @@ export function toISODate(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
+// The user's own calendar date. `new Date().toISOString()` gives the UTC date, which is already
+// tomorrow during the evening anywhere west of UTC.
+export function todayISO(): string {
+  return toISODate(new Date());
+}
+
 export function isSameDay(a: Date, b: Date): boolean {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 }

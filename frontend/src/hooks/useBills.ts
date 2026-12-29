@@ -32,7 +32,11 @@ export function useBillsQuery() {
 function useOptimisticMutation<TVariables>(
   mutationFn: (vars: TVariables) => Promise<unknown>,
   updater: (bills: Bill[], vars: TVariables) => Bill[],
-  options: { invalidatePayees?: boolean; invalidatePaymentMethods?: boolean } = {}
+  options: {
+    invalidatePayees?: boolean;
+    invalidatePaymentMethods?: boolean;
+    onError?: (vars: TVariables) => void;
+  } = {}
 ) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -43,8 +47,14 @@ function useOptimisticMutation<TVariables>(
       queryClient.setQueryData<Bill[]>(BILLS_KEY, (old) => updater(old ?? [], vars));
       return { previous };
     },
-    onError: (_err, _vars, context) => {
-      if (context?.previous) queryClient.setQueryData(BILLS_KEY, context.previous);
+    // onError lives here rather than on each mutate() call because React Query only runs per-call
+    // callbacks for the most recent call, which would hide failures during rapid edits.
+    onError: (_err, vars, context) => {
+      // No cached bills means the user logged out mid-save, so don't put their data back.
+      if (context?.previous && queryClient.getQueryData(BILLS_KEY)) {
+        queryClient.setQueryData(BILLS_KEY, context.previous);
+      }
+      options.onError?.(vars);
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: BILLS_KEY });
@@ -54,7 +64,7 @@ function useOptimisticMutation<TVariables>(
   });
 }
 
-export function useCreateBill() {
+export function useCreateBill(onError?: (input: BillInput) => void) {
   return useOptimisticMutation<BillInput>(
     (input) => createBill(input),
     (bills, input) => [
@@ -68,22 +78,23 @@ export function useCreateBill() {
         ...input,
       },
     ],
-    { invalidatePayees: true, invalidatePaymentMethods: true }
+    { invalidatePayees: true, invalidatePaymentMethods: true, onError }
   );
 }
 
-export function useUpdateBill() {
+export function useUpdateBill(onError?: (vars: { id: string; patch: BillPatch }) => void) {
   return useOptimisticMutation<{ id: string; patch: BillPatch }>(
     ({ id, patch }) => updateBill(id, patch),
     (bills, { id, patch }) => bills.map((bill) => (bill.id === id ? { ...bill, ...patch } : bill)),
-    { invalidatePayees: true, invalidatePaymentMethods: true }
+    { invalidatePayees: true, invalidatePaymentMethods: true, onError }
   );
 }
 
-export function useDeleteBill() {
+export function useDeleteBill(onError?: (id: string) => void) {
   return useOptimisticMutation<string>(
     (id) => deleteBill(id),
-    (bills, id) => bills.filter((bill) => bill.id !== id)
+    (bills, id) => bills.filter((bill) => bill.id !== id),
+    { onError }
   );
 }
 
