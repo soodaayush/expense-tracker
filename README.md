@@ -21,7 +21,7 @@ A bill tracker I built to replace the spreadsheet I was using to keep track of w
 - **Frontend:** React, TypeScript, Vite, TanStack Table and Query
 - **API:** Azure Functions v4 (Node and TypeScript), deployed as Azure Static Web Apps managed functions
 - **Notifications:** a separate Azure Functions app with a timer trigger, sending mail through Azure Communication Services
-- **Database:** Azure SQL Database, serverless free tier
+- **Database:** Azure SQL Database, Basic tier in production (the serverless free tier also works)
 - **Auth:** passkeys through `@simplewebauthn`, with a signed session cookie. No third-party auth service
 
 The notifications worker is its own project because Static Web Apps managed functions only support HTTP triggers, so a timer has to live somewhere else.
@@ -166,7 +166,9 @@ az sql db create \
 
 `--use-free-limit` gives you 100,000 vCore-seconds and 32GB of storage per month. With `AutoPause`, the database pauses when you run out instead of charging you. It also pauses after an hour of inactivity, so the first request after a quiet period can take a while while it wakes up.
 
-Anything that keeps a connection open stops the database from pausing, and that's what uses up the free budget. If you add a background job, close its connection when it finishes. This project's worker does, and by default it only runs once a day for the same reason.
+If you don't want that wait, use the Basic tier (`--edition Basic --capacity 5 --max-size 2GB` in place of the options from `--edition` down). It's about $5 a month and never pauses.
+
+On the free tier, anything that keeps a connection open stops the database from pausing, and that's what uses up the free budget. If you add a background job, close its connection when it finishes. This project's worker does, and by default it only runs once a day for the same reason.
 
 Azure SQL blocks everything by default, including Azure's own services, so add this firewall rule:
 
@@ -242,7 +244,7 @@ az staticwebapp appsettings set --name <your-app-name> --setting-names SESSION_S
 
 ### Cost
 
-The Static Web Apps free tier is $0. The SQL free tier is $0 as long as you stay under the monthly allowance, and if you go over it pauses until next month, so you won't get a bill. Azure Communication Services is pay per email, and at the volume of a personal app it rounds to almost nothing. Check the Cost Analysis page in the Portal after the first week to be sure.
+The Static Web Apps free tier is $0. The Basic SQL database I use in production is about $5 a month. The SQL free tier is $0 as long as you stay under the monthly allowance, and if you go over it pauses until next month, so you won't get a bill. Azure Communication Services is pay per email, and at the volume of a personal app it rounds to almost nothing. Check the Cost Analysis page in the Portal after the first week to be sure.
 
 ## Staging
 
@@ -258,7 +260,7 @@ Passkeys don't carry over between environments, since each one has its own RP ID
 - **Isolation is enforced in the queries.** Every query filters on `user_id`, taken from the signed session and never from the request. Asking for another account's bill just returns nothing. This is a convention in the code, not something the database enforces, so keep it up when you add new queries.
 - **There is no rate limiting** on sign-up or anything else. Each sign-up needs a real WebAuthn ceremony, which slows down scripts, but it isn't a real defense. If you make a deployment public, add rate limiting first.
 - **There's no account recovery.** With no email on the account, losing every registered passkey means losing the account. Add a second device with "Add passkey" as a backup.
-- **The database auto-pauses**, so the first request after a while is slow. I don't use a keep-alive ping, because that would burn through the free allowance for no benefit.
+- **On the free tier, the database auto-pauses**, so the first request after a while is slow. The Basic tier doesn't. I don't use a keep-alive ping, because that would burn through the free allowance for no benefit.
 
 ## Moving over from a spreadsheet
 
