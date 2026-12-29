@@ -43,7 +43,7 @@ export default function RecurringBillsPage() {
       </header>
 
       <p>
-        Each bill is added to your list about a month before it's due. Changing an amount or stopping a bill only
+        Each bill is added to your list a week before it's due. Changing an amount or stopping a bill only
         affects bills that haven't been added yet. To set one up, choose a Repeat option when you add a bill.
       </p>
 

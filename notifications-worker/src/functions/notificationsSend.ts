@@ -20,7 +20,7 @@ app.timer("notificationsSend", {
       try {
         await createUpcomingBills();
       } catch (err) {
-        // Bills are added a month ahead, so tomorrow's run can catch up. Still send reminders.
+        // Bills are added a week ahead, so tomorrow's run can catch up. Still send reminders.
         context.error("creating upcoming recurring bills failed", err);
       }
 
