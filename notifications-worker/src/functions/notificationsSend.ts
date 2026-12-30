@@ -8,10 +8,10 @@ import {
   markNotificationCheckDone,
 } from "../lib/db";
 import { sendReminderDigest } from "../lib/email";
-import { DAILY_SCHEDULE, isDueForCheck } from "../lib/schedule";
+import { SCHEDULE, isDueForCheck } from "../lib/schedule";
 
 app.timer("notificationsSend", {
-  schedule: DAILY_SCHEDULE,
+  schedule: SCHEDULE,
   handler: async (_myTimer: Timer, context: InvocationContext) => {
     const now = new Date();
     try {
@@ -31,7 +31,10 @@ app.timer("notificationsSend", {
           const { runDate, due } = isDueForCheck(user, now);
           if (!due) continue;
 
-          const bills = await findBillsNeedingReminder(user.userId, user.leadDays);
+          const bills = await findBillsNeedingReminder(user.userId, user.leadDays, runDate);
+          // Before sending, so a failure afterwards can't repeat the email every hour. Bills that
+          // didn't get sent stay unmarked and go out tomorrow.
+          await markNotificationCheckDone(user.userId, runDate);
           if (bills.length > 0 && user.email) {
             await sendReminderDigest(user.email, bills);
             await markBillsReminded(
@@ -39,7 +42,6 @@ app.timer("notificationsSend", {
               bills.map((b) => b.id)
             );
           }
-          await markNotificationCheckDone(user.userId, runDate);
         } catch (err) {
           // One user's failure (bad email, transient ACS error) shouldn't block everyone else's
           // reminders — log and move on rather than letting the whole run throw.

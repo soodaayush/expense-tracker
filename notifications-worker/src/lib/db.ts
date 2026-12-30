@@ -144,20 +144,21 @@ const MAX_OVERDUE_DAYS = 30;
 // Unpaid bills due within leadDays (and not more than MAX_OVERDUE_DAYS past due) that haven't
 // been reminded about yet — the exact set a digest email needs. Reuses BILL_SELECT so the email
 // can show payee/payment-method names.
-export async function findBillsNeedingReminder(userId: string, leadDays: number): Promise<Bill[]> {
+export async function findBillsNeedingReminder(userId: string, leadDays: number, today: string): Promise<Bill[]> {
   const pool = await getPool();
   const result = await pool
     .request()
     .input("userId", sql.UniqueIdentifier, userId)
     .input("leadDays", sql.Int, leadDays)
+    .input("today", sql.Date, parseDateOnly(today))
     .input("maxOverdueDays", sql.Int, MAX_OVERDUE_DAYS)
     .query(
       `${BILL_SELECT}
        WHERE b.user_id = @userId
          AND b.paid_date IS NULL
          AND b.reminder_sent_at IS NULL
-         AND b.due_date <= DATEADD(day, @leadDays, CAST(SYSUTCDATETIME() AS DATE))
-         AND b.due_date >= DATEADD(day, -@maxOverdueDays, CAST(SYSUTCDATETIME() AS DATE))
+         AND b.due_date <= DATEADD(day, @leadDays, @today)
+         AND b.due_date >= DATEADD(day, -@maxOverdueDays, @today)
        ORDER BY b.due_date ASC`
     );
   return result.recordset.map(toBill);
@@ -178,7 +179,7 @@ export async function markBillsReminded(userId: string, billIds: string[]): Prom
 }
 
 // Stamps "checked today" regardless of whether a bill actually qualified, so a quiet day (no
-// bills due soon) doesn't leave this user re-queried on every 15-minute tick for the rest of
+// bills due soon) doesn't leave this user re-queried on every hourly run for the rest of
 // their send window.
 export async function markNotificationCheckDone(userId: string, localDate: string): Promise<void> {
   const pool = await getPool();

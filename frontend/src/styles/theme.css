@@ -122,9 +122,13 @@ h3 {
   gap: 10px;
 }
 
-.page-header h1::before {
-  content: "💳";
-  font-size: 1.3rem;
+.page-header h1::before,
+.auth-card h1::before {
+  content: "";
+  flex: none;
+  width: 1.3em;
+  height: 1.3em;
+  background: url("/favicon.svg") center / contain no-repeat;
 }
 
 .page-nav {
@@ -380,10 +384,6 @@ h3 {
   align-items: center;
   gap: 10px;
   margin: 0;
-}
-
-.auth-card h1::before {
-  content: "💳";
 }
 
 .auth-card .btn {

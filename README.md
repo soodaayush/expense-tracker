@@ -13,7 +13,7 @@ A bill tracker I built to replace the spreadsheet I was using to keep track of w
 - Recurring bills: choose weekly, every 2 weeks, monthly or yearly when adding a bill, and each later one is added a week before it's due
 - CSV import with column mapping and a preview that flags bad rows, plus CSV export
 - Reports: spending over time, breakdowns by payee and payment method, on-time rate, average days early or late, late payments by payee, spending concentration, month over month change, a watchlist of payees whose bills are creeping up, and your longest current on-time streak
-- Email reminders sent once a day (9am Atlantic Standard Time), with a digest of bills due soon
+- Email reminders sent once a day, at 9am in your time zone, with a digest of bills due soon
 - Privacy mode that blurs amounts, and automatic logout after a period of inactivity
 - Passkey accounts (WebAuthn). Sign-up is open, and each account's data is isolated from every other account
 
@@ -22,7 +22,7 @@ A bill tracker I built to replace the spreadsheet I was using to keep track of w
 - **Frontend:** React, TypeScript, Vite, TanStack Table and Query
 - **API:** Azure Functions v4 (Node and TypeScript), deployed as Azure Static Web Apps managed functions
 - **Notifications:** a separate Azure Functions app with a timer trigger, sending mail through Azure Communication Services
-- **Database:** Azure SQL Database, serverless free tier
+- **Database:** Azure SQL Database, Basic tier in production (the serverless free tier also works)
 - **Auth:** passkeys through `@simplewebauthn`, with a signed session cookie. No third-party auth service
 
 The notifications worker is its own project because Static Web Apps managed functions only support HTTP triggers, so a timer has to live somewhere else.
@@ -88,7 +88,7 @@ If `npm run db:migrate` fails with "Login failed for user 'sa'" and you also hav
 cp notifications-worker/local.settings.json.example notifications-worker/local.settings.json
 ```
 
-Fill in `ACS_CONNECTION_STRING` and `NOTIFICATION_SENDER_EMAIL` from an Azure Communication Services resource with an email domain attached, then run `npm start` inside `notifications-worker/` with Azurite running. The timer only fires once a day, so to test it, temporarily change `DAILY_SCHEDULE` in `notifications-worker/src/lib/schedule.ts` to run every minute. Change it back before you commit.
+Fill in `ACS_CONNECTION_STRING` and `NOTIFICATION_SENDER_EMAIL` from an Azure Communication Services resource with an email domain attached, then run `npm start` inside `notifications-worker/` with Azurite running. The timer fires at most once an hour, so to test it, temporarily change `SCHEDULE` in `notifications-worker/src/lib/schedule.ts` to run every minute. Change it back before you commit.
 
 ### Creating an account
 
@@ -167,7 +167,9 @@ az sql db create \
 
 `--use-free-limit` gives you 100,000 vCore-seconds and 32GB of storage per month. With `AutoPause`, the database pauses when you run out instead of charging you. It also pauses after an hour of inactivity, so the first request after a quiet period can take a while while it wakes up.
 
-Anything that keeps a connection open stops the database from pausing, and that's what uses up the free budget. If you add a background job, close its connection when it finishes. This project's worker does, and it only runs once a day for the same reason.
+If you don't want that wait, use the Basic tier (`--edition Basic --capacity 5 --max-size 2GB` in place of the options from `--edition` down). It's about $5 a month and never pauses.
+
+On the free tier, anything that keeps a connection open stops the database from pausing, and that's what uses up the free budget. If you add a background job, close its connection when it finishes. This project's worker does, and by default it only runs once a day for the same reason.
 
 Azure SQL blocks everything by default, including Azure's own services, so add this firewall rule:
 
@@ -218,13 +220,16 @@ This is a standalone Function App, separate from the Static Web App. Its daily r
    ACS_CONNECTION_STRING                              from the ACS resource's Keys page
    NOTIFICATION_SENDER_EMAIL                          DoNotReply@<your-domain>.azurecomm.net
    WEBSITE_RUN_FROM_PACKAGE                           1
+   HOURLY_REMINDERS                                   true, only if the database is a fixed-price tier
    ```
 
    `WEBSITE_RUN_FROM_PACKAGE=1` matters. Without it the deploy copies thousands of `node_modules` files one by one and times out with a 500.
 
 5. Download the Function App's publish profile and save it as a GitHub secret. The workflows in `.github/workflows/` expect `AZURE_FUNCTIONAPP_PUBLISH_PROFILE_NOTIFICATIONS_STAGING` and `AZURE_FUNCTIONAPP_PUBLISH_PROFILE_NOTIFICATIONS_PROD`. Download a fresh profile after enabling SCM basic auth, since an older one won't work. Also update `app-name` in each workflow to your Function App's name.
 
-The timer runs once a day at 13:00 UTC, for everyone. That's 9am Atlantic Standard Time, 10am during daylight time, and a different hour in other timezones (6am in Vancouver, for example). The Notifications page shows each user their own local time. It's a single run because every run wakes the database and uses up the free allowance. See the comments in `notifications-worker/src/lib/schedule.ts`.
+With `HOURLY_REMINDERS=true`, the timer runs every hour and emails each user at 9am in their own time zone. Only set it if the database has a fixed price (such as the Basic tier). On the free tier, hourly runs would keep the database awake and use up the monthly allowance.
+
+Without it, the timer runs once a day at 13:00 UTC, for everyone. That's 9am Atlantic Standard Time, but 6am in Vancouver, even though the Notifications page says 9am. See the comments in `notifications-worker/src/lib/schedule.ts`.
 
 ### 5. Deploy and sign up
 
@@ -240,7 +245,7 @@ az staticwebapp appsettings set --name <your-app-name> --setting-names SESSION_S
 
 ### Cost
 
-The Static Web Apps free tier is $0. The SQL free tier is $0 as long as you stay under the monthly allowance, and if you go over it pauses until next month, so you won't get a bill. Azure Communication Services is pay per email, and at the volume of a personal app it rounds to almost nothing. Check the Cost Analysis page in the Portal after the first week to be sure.
+The Static Web Apps free tier is $0. The Basic SQL database I use in production is about $5 a month. The SQL free tier is $0 as long as you stay under the monthly allowance, and if you go over it pauses until next month, so you won't get a bill. Azure Communication Services is pay per email, and at the volume of a personal app it rounds to almost nothing. Check the Cost Analysis page in the Portal after the first week to be sure.
 
 ## Staging
 
@@ -256,7 +261,7 @@ Passkeys don't carry over between environments, since each one has its own RP ID
 - **Isolation is enforced in the queries.** Every query filters on `user_id`, taken from the signed session and never from the request. Asking for another account's bill just returns nothing. This is a convention in the code, not something the database enforces, so keep it up when you add new queries.
 - **There is no rate limiting** on sign-up or anything else. Each sign-up needs a real WebAuthn ceremony, which slows down scripts, but it isn't a real defense. If you make a deployment public, add rate limiting first.
 - **There's no account recovery.** With no email on the account, losing every registered passkey means losing the account. Add a second device with "Add passkey" as a backup.
-- **The database auto-pauses**, so the first request after a while is slow. I don't use a keep-alive ping, because that would burn through the free allowance for no benefit.
+- **On the free tier, the database auto-pauses**, so the first request after a while is slow. The Basic tier doesn't. I don't use a keep-alive ping, because that would burn through the free allowance for no benefit.
 
 ## Moving over from a spreadsheet
 

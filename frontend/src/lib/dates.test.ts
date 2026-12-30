@@ -1,7 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { detectDateOrder, guessColumnMapping, normalizeRow, parseDateFlexible } from "./csvValidation";
 import { todayISO } from "./dateUtils";
-import { localSendTime } from "./notificationTime";
 
 afterEach(() => vi.useRealTimers());
 
@@ -33,10 +32,4 @@ test("date order is worked out from the file when possible", () => {
 test("a row with an impossible date is flagged in the preview", () => {
   const mapping = guessColumnMapping(["Payee", "Due Date"]);
   expect(normalizeRow({ Payee: "Water", "Due Date": "2026-25-12" }, mapping).valid).toBe(false);
-});
-
-test("send time is shown in the user's zone", () => {
-  const winter = new Date("2026-01-15T00:00:00Z");
-  expect(localSendTime("America/Halifax", winter)).toMatch(/^9:00\sAM$/);
-  expect(localSendTime("America/Vancouver", winter)).toMatch(/^5:00\sAM$/);
 });
