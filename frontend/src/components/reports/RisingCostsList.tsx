@@ -11,7 +11,7 @@ function trendLabel(c: RisingCost): string {
   if (c.historicalStartDate === c.historicalEndDate) {
     return `Jumped from ${formatDateShort(c.historicalEndDate)} to ${formatDateShort(c.recentDate)}`;
   }
-  return `Steady ${formatDateShort(c.historicalStartDate)} – ${formatDateShort(c.historicalEndDate)}, then jumped by ${formatDateShort(
+  return `Steady ${formatDateShort(c.historicalStartDate)} to ${formatDateShort(c.historicalEndDate)}, then jumped by ${formatDateShort(
     c.recentDate
   )}`;
 }
@@ -30,7 +30,7 @@ export default function RisingCostsList({ costs }: { costs: RisingCost[] }) {
                 {c.name}
               </span>
               <span className="rising-cost-amounts">
-                {currency.format(c.previousAmount)} <span aria-hidden="true">→</span> {currency.format(c.recentAmount)}
+                {currency.format(c.previousAmount)} to {currency.format(c.recentAmount)}
               </span>
               <span className="rising-cost-badge">+{Math.round(c.increasePct * 100)}%</span>
               <span className="rising-cost-trend">{trendLabel(c)}</span>

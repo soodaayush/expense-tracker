@@ -99,6 +99,12 @@ const BILL_SELECT = `
   LEFT JOIN dbo.PaymentMethods pm ON pm.id = b.payment_method_id
 `;
 
+// Adds upcoming recurring bills for every user; see dbo.CreateUpcomingBills in sql/schema.sql.
+export async function createUpcomingBills(): Promise<void> {
+  const pool = await getPool();
+  await pool.request().query("EXEC dbo.CreateUpcomingBills");
+}
+
 // --- Notification sending ---
 // These iterate across every user rather than a single session-derived userId, since there's no
 // HTTP session driving a background job — but each step below still scopes its own bill

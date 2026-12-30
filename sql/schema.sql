@@ -213,3 +213,83 @@ GO
 IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.Bills') AND name = 'reminder_sent_at')
   ALTER TABLE dbo.Bills ADD reminder_sent_at DATETIME2(3) NULL;
 GO
+
+-- Bills that repeat on a schedule. Each one's upcoming bills are added as ordinary dbo.Bills rows
+-- by CreateUpcomingBills below, so the grid, reports and reminders need no special handling.
+IF OBJECT_ID('dbo.RecurringBills', 'U') IS NULL
+BEGIN
+  CREATE TABLE dbo.RecurringBills (
+    id                 UNIQUEIDENTIFIER NOT NULL PRIMARY KEY,
+    user_id            UNIQUEIDENTIFIER NOT NULL CONSTRAINT FK_RecurringBills_Users REFERENCES dbo.Users(user_id) ON DELETE CASCADE,
+    -- NO ACTION for the same reason as FK_Bills_Payees.
+    payee_id           UNIQUEIDENTIFIER NOT NULL CONSTRAINT FK_RecurringBills_Payees REFERENCES dbo.Payees(id) ON DELETE NO ACTION,
+    payment_method_id  UNIQUEIDENTIFIER NULL CONSTRAINT FK_RecurringBills_PaymentMethods REFERENCES dbo.PaymentMethods(id) ON DELETE NO ACTION,
+    amount             DECIMAL(12,2)    NULL,
+    notes              NVARCHAR(MAX)    NOT NULL DEFAULT '',
+    frequency          VARCHAR(10)      NOT NULL CONSTRAINT CK_RecurringBills_Frequency CHECK (frequency IN ('weekly', 'biweekly', 'monthly', 'yearly')),
+    start_date         DATE             NOT NULL,
+    -- Which occurrence to add next, counting start_date as 0. A counter rather than looking at
+    -- which bills exist, so deleting or re-dating a bill doesn't make it come back.
+    next_occurrence    INT              NOT NULL,
+    created_at         DATETIME2(3)     NOT NULL DEFAULT SYSUTCDATETIME()
+  );
+END
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_RecurringBills_UserId' AND object_id = OBJECT_ID('dbo.RecurringBills'))
+  CREATE INDEX IX_RecurringBills_UserId ON dbo.RecurringBills(user_id);
+GO
+
+-- Always counted from start_date, not from the previous bill, so a bill due on the 31st goes
+-- Jan 31, Feb 28, Mar 31 rather than getting stuck on the 28th.
+CREATE OR ALTER FUNCTION dbo.RecurringDueDate(@startDate DATE, @frequency VARCHAR(10), @occurrence INT)
+RETURNS DATE
+-- Required for use in the OUTPUT clause below.
+WITH SCHEMABINDING
+AS
+BEGIN
+  RETURN CASE @frequency
+    WHEN 'weekly' THEN DATEADD(week, @occurrence, @startDate)
+    WHEN 'biweekly' THEN DATEADD(week, 2 * @occurrence, @startDate)
+    WHEN 'monthly' THEN DATEADD(month, @occurrence, @startDate)
+    WHEN 'yearly' THEN DATEADD(year, @occurrence, @startDate)
+  END;
+END
+GO
+
+-- Adds every recurring bill due within the next 7 days that hasn't been added yet, for one user
+-- or for everyone. Shared by the API (when a schedule is created) and the daily worker run. Safe
+-- to run any number of times, and catches up if runs were missed.
+CREATE OR ALTER PROCEDURE dbo.CreateUpcomingBills
+  @userId UNIQUEIDENTIFIER = NULL,
+  @today DATE = NULL
+AS
+BEGIN
+  SET NOCOUNT ON;
+  SET XACT_ABORT ON;
+  DECLARE @until DATE = DATEADD(day, 7, ISNULL(@today, CAST(SYSUTCDATETIME() AS DATE)));
+  DECLARE @added INT = 1;
+
+  -- One occurrence per schedule per pass, until nothing is left to add.
+  WHILE @added > 0
+  BEGIN
+    DECLARE @due TABLE (user_id UNIQUEIDENTIFIER, payee_id UNIQUEIDENTIFIER, payment_method_id UNIQUEIDENTIFIER,
+                        amount DECIMAL(12,2), due_date DATE, notes NVARCHAR(MAX));
+    DELETE FROM @due;
+
+    BEGIN TRANSACTION;
+    UPDATE dbo.RecurringBills
+    SET next_occurrence = next_occurrence + 1
+    OUTPUT DELETED.user_id, DELETED.payee_id, DELETED.payment_method_id, DELETED.amount,
+           dbo.RecurringDueDate(DELETED.start_date, DELETED.frequency, DELETED.next_occurrence), DELETED.notes
+    INTO @due
+    WHERE (@userId IS NULL OR user_id = @userId)
+      AND dbo.RecurringDueDate(start_date, frequency, next_occurrence) <= @until;
+    SET @added = @@ROWCOUNT;
+
+    INSERT INTO dbo.Bills (id, user_id, payee_id, payment_method_id, amount, due_date, notes)
+    SELECT NEWID(), user_id, payee_id, payment_method_id, amount, due_date, notes FROM @due;
+    COMMIT TRANSACTION;
+  END
+END
+GO

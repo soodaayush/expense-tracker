@@ -6,8 +6,8 @@ export default function SlowRequestBanner() {
 
   return (
     <div className="slow-request-banner" role="status">
-      Still working — if the app's been idle a while, the database is waking up. This can take up
-      to a minute.
+      Still working. If nobody has used the app for a while, the database can take up to a minute to
+      wake up.
     </div>
   );
 }

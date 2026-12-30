@@ -13,7 +13,9 @@ import { useAddPayee, usePayeesQuery } from "../../hooks/usePayees";
 import { useAddPaymentMethod, usePaymentMethodsQuery } from "../../hooks/usePaymentMethods";
 import { formatQuarterLabel, quarterKey, todayISO } from "../../lib/dateUtils";
 import { sanitizeAmountInput } from "../../lib/numberInput";
+import { FREQUENCY_LABELS } from "../../lib/recurrence";
 import { Bill } from "../../types/bill";
+import { Frequency } from "../../types/recurringBill";
 import ComboSelect from "./ComboSelect";
 import DatePicker from "./DatePicker";
 import EditableCell from "./EditableCell";
@@ -71,7 +73,7 @@ const columns: ColumnDef<Bill>[] = [
       <ComboSelect
         value={row.original.paymentMethod ?? ""}
         options={gridMeta(table).paymentMethodOptions}
-        placeholder="—"
+        placeholder="None"
         label="Payment method"
         allowClear
         onCommit={(v) => gridMeta(table).patch(row.original.id, "paymentMethod", v)}
@@ -148,9 +150,31 @@ const columns: ColumnDef<Bill>[] = [
   },
 ];
 
+// Phones show bills as cards with no header row to click, so they sort from this list instead.
+const SORT_OPTIONS = [
+  { value: "dueDate:desc", label: "Due date, newest first" },
+  { value: "dueDate:asc", label: "Due date, oldest first" },
+  { value: "amount:desc", label: "Amount, highest first" },
+  { value: "amount:asc", label: "Amount, lowest first" },
+  { value: "payee:asc", label: "Payee, A to Z" },
+  { value: "payee:desc", label: "Payee, Z to A" },
+  { value: "paymentMethod:asc", label: "Payment method, A to Z" },
+  { value: "paymentMethod:desc", label: "Payment method, Z to A" },
+  { value: "paidDate:desc", label: "Paid date, newest first" },
+  { value: "paidDate:asc", label: "Paid date, oldest first" },
+];
+
 type StatusFilter = "all" | "unpaid" | "paid";
 
-const emptyDraft = { payee: "", paymentMethod: "", amount: "", dueDate: "", paidDate: "", notes: "" };
+const emptyDraft = {
+  payee: "",
+  paymentMethod: "",
+  amount: "",
+  dueDate: "",
+  paidDate: "",
+  notes: "",
+  repeat: "" as Frequency | "",
+};
 
 export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; censored?: boolean }) {
   const updateBill = useUpdateBill(({ id }) =>
@@ -162,6 +186,7 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
   const createBill = useCreateBill((input) => {
     setGridError(`Couldn't add the ${input.payee} bill. Please try again.`);
     setFocusQuarter(null);
+    setAddOpen(true);
     // Give back what was typed, unless the next bill has already been started.
     setDraft((current) =>
       current === emptyDraft
@@ -172,6 +197,7 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
             dueDate: input.dueDate,
             paidDate: input.paidDate ?? "",
             notes: input.notes,
+            repeat: input.repeat ?? "",
           }
         : current
     );
@@ -189,6 +215,8 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [draft, setDraft] = useState(emptyDraft);
+  // Only matters on phones, where the add form is collapsed until asked for.
+  const [addOpen, setAddOpen] = useState(false);
   const [gridError, setGridError] = useState<string | null>(null);
 
   const filteredBills = useMemo(() => {
@@ -294,9 +322,11 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
       dueDate: draft.dueDate,
       paidDate: draft.paidDate === "" ? null : draft.paidDate,
       notes: draft.notes,
+      repeat: draft.repeat === "" ? null : draft.repeat,
     });
     setFocusQuarter(quarterKey(draft.dueDate));
     setDraft(emptyDraft);
+    setAddOpen(false);
   }
 
   const quarterPager = quarters.length > 0 && (
@@ -309,8 +339,8 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
         Previous
       </button>
       <span>
-        {formatQuarterLabel(currentQuarterKey)} ({quarterIndex + 1} of {quarters.length} quarters ·{" "}
-        {quarterBills.length} bills)
+        {formatQuarterLabel(currentQuarterKey)} ({quarterIndex + 1} of {quarters.length} quarters,{" "}
+        {quarterBills.length} {quarterBills.length === 1 ? "bill" : "bills"})
       </span>
       <button
         className="btn-link"
@@ -342,9 +372,34 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
             </button>
           ))}
         </div>
+        <select
+          className="sort-select"
+          aria-label="Sort bills"
+          value={sorting[0] ? `${sorting[0].id}:${sorting[0].desc ? "desc" : "asc"}` : ""}
+          onChange={(e) => {
+            const [id, direction] = e.target.value.split(":");
+            setSorting([{ id, desc: direction === "desc" }]);
+          }}
+        >
+          {!sorting[0] && <option value="">Unsorted</option>}
+          {SORT_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className={`btn add-toggle ${addOpen ? "btn-secondary" : "btn-primary"}`}
+          aria-expanded={addOpen}
+          aria-controls="add-bill-form"
+          onClick={() => setAddOpen((open) => !open)}
+        >
+          {addOpen ? "Close" : "+ New bill"}
+        </button>
       </div>
 
-      <div className="add-row">
+      <div id="add-bill-form" className={`add-row${addOpen ? " add-row-open" : ""}`}>
         <div className="field">
           <label htmlFor="add-payee">Payee</label>
           <ComboSelect
@@ -364,7 +419,7 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
             label="Payment method"
             value={draft.paymentMethod}
             options={paymentMethodOptions}
-            placeholder="—"
+            placeholder="None"
             allowClear
             onCommit={(v) => setDraft((d) => ({ ...d, paymentMethod: v }))}
             onAddOption={(v) => addPaymentMethod.mutate(v)}
@@ -411,6 +466,21 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
           />
         </div>
         <div className="field">
+          <label htmlFor="add-repeat">Repeat</label>
+          <select
+            id="add-repeat"
+            value={draft.repeat}
+            onChange={(e) => setDraft({ ...draft, repeat: e.target.value as Frequency | "" })}
+          >
+            <option value="">Doesn't repeat</option>
+            {Object.entries(FREQUENCY_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
           <button className="btn btn-primary" onClick={handleAdd}>
             + Add bill
           </button>
@@ -427,7 +497,7 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
       {quarterPager}
 
       <div className="table-scroll">
-      <table className="bills-table">
+      <table className="bills-table bill-cards">
         <thead>
           {table.getHeaderGroups().map((headerGroup) => (
             <tr key={headerGroup.id}>
@@ -451,7 +521,13 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
               className={isLatePaid(row.original) ? "row-late-paid" : isPastDue(row.original) ? "row-past-due" : ""}
             >
               {row.getVisibleCells().map((cell) => (
-                <td key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>
+                <td
+                  key={cell.id}
+                  className={`col-${cell.column.id}`}
+                  data-label={cell.column.columnDef.header as string}
+                >
+                  {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                </td>
               ))}
             </tr>
           ))}

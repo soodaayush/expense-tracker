@@ -56,7 +56,7 @@ export default function BillsPage() {
   return (
     <div className="page">
       <header className="page-header">
-        <h1>Bill Tracker{displayName ? ` — ${displayName}` : ""}</h1>
+        <h1>Bill Tracker{displayName ? ` (${displayName})` : ""}</h1>
         <nav className="page-nav">
           <Link to="/reports" className="btn-link">
             Reports
@@ -70,7 +70,7 @@ export default function BillsPage() {
             aria-pressed={privacyMode}
             title={privacyMode ? "Show bill details" : "Hide bill details"}
           >
-            {privacyMode ? "🙈 Unhide" : "🙈 Privacy"}
+            {privacyMode ? "Show details" : "Hide details"}
           </button>
           <NavMenu label="Menu ▾">
             <Link to="/import" className="nav-menu-item">
@@ -84,6 +84,9 @@ export default function BillsPage() {
             >
               Export CSV
             </button>
+            <Link to="/recurring" className="nav-menu-item">
+              Recurring Bills
+            </Link>
             <Link to="/payees" className="nav-menu-item">
               Manage Payees
             </Link>

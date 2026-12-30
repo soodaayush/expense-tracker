@@ -63,7 +63,8 @@
   letter-spacing: 0.04em;
 }
 
-.add-row input {
+.add-row input,
+.add-row select {
   height: 38px;
   padding: 0 10px;
   border: 1px solid var(--color-border-strong);
@@ -76,7 +77,8 @@
   box-sizing: border-box;
 }
 
-.add-row input:focus-visible {
+.add-row input:focus-visible,
+.add-row select:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 1px;
 }
@@ -224,7 +226,7 @@
 
 .combo-listbox {
   z-index: 20;
-  max-height: 220px;
+  max-height: min(220px, var(--popover-space, 220px));
   overflow-y: auto;
   background: var(--color-surface);
   border: 1px solid var(--color-border-strong);
@@ -262,6 +264,8 @@
 .date-popover {
   z-index: 20;
   width: min(264px, calc(100vw - 24px));
+  max-height: var(--popover-space, none);
+  overflow-y: auto;
   background: var(--color-surface);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-md);
@@ -390,6 +394,12 @@
   padding: 8px 12px;
 }
 
+/* Only shown on phones. */
+.sort-select,
+.add-toggle {
+  display: none;
+}
+
 @media (max-width: 640px) {
   .grid-toolbar {
     padding: 12px;
@@ -398,6 +408,7 @@
   .search-input {
     min-width: 0;
     flex: 1 1 100%;
+    height: 44px;
   }
 
   .status-filter {
@@ -423,11 +434,169 @@
     padding: 12px 12px 0;
   }
 
-  .bills-table {
+  .status-filter .btn-chip {
+    min-height: 40px;
+  }
+
+  .sort-select {
+    display: block;
+    flex: 1 1 0;
+    min-width: 0;
+    height: 44px;
+    padding: 0 10px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--color-surface);
+    color: var(--color-text);
+    font-family: inherit;
+  }
+
+  .add-toggle {
+    display: block;
+    height: 44px;
+    padding: 0 16px;
+  }
+
+  .add-row:not(.add-row-open) {
+    display: none;
+  }
+
+  /* The last field before the button, if it would otherwise sit alone on its row. */
+  .add-row .field:nth-last-child(2):nth-child(even) {
+    grid-column: 1 / -1;
+  }
+
+  .add-row input,
+  .add-row select,
+  .add-row .cell-display,
+  .add-row .combo-select .cell-input,
+  .add-row .btn {
+    height: 44px;
+  }
+
+  .grid-pager {
+    gap: 8px;
+    padding: 8px 12px;
+    text-align: center;
+  }
+
+  .grid-pager .btn-link {
+    min-height: 44px;
+  }
+
+  .bills-table:not(.bill-cards) {
     min-width: 640px;
   }
 
+  /* Each bill becomes a card, so nothing needs sideways scrolling. */
+  .bill-cards,
+  .bill-cards tbody {
+    display: block;
+  }
+
+  .bill-cards thead {
+    display: none;
+  }
+
+  .bill-cards tbody tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 12px;
+    padding: 12px;
+  }
+
+  .bill-cards tbody tr:last-child {
+    border-bottom: none;
+  }
+
+  .bill-cards td {
+    padding: 0;
+    min-width: 0;
+  }
+
+  .bill-cards td[data-label]:not(.col-payee, .col-amount, .col-actions)::before {
+    content: attr(data-label);
+    display: block;
+    padding: 0 6px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--color-text-muted);
+  }
+
+  .bill-cards .col-payee,
+  .bill-cards .col-amount {
+    font-size: 1.05rem;
+    font-weight: 600;
+  }
+
+  .bill-cards .col-amount {
+    order: 1;
+  }
+
+  .bill-cards .col-dueDate {
+    order: 2;
+  }
+
+  .bill-cards .col-paidDate {
+    order: 3;
+  }
+
+  .bill-cards .col-paymentMethod {
+    order: 4;
+  }
+
+  .bill-cards .col-notes {
+    order: 5;
+  }
+
+  .bill-cards .col-actions,
+  .bill-cards .empty-state {
+    order: 6;
+    grid-column: 1 / -1;
+  }
+
+  .bill-cards .empty-state {
+    padding: 32px 0;
+  }
+
+  .bill-cards .cell-input {
+    height: 40px;
+  }
+
+  /* There's room to wrap here, so long names and notes show in full. */
+  .bill-cards .cell-display {
+    height: auto;
+    min-height: 40px;
+    padding: 4px 6px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .row-actions {
+    justify-content: space-between;
+    margin-top: 4px;
+  }
+
   .row-actions .btn-chip {
-    padding: 6px 10px;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 6px 16px;
+  }
+
+  .combo-option {
+    padding: 12px 10px;
+  }
+
+  .date-popover {
+    width: min(320px, calc(100vw - 16px));
+  }
+
+  .date-nav {
+    width: 44px;
+    height: 44px;
+  }
+
+  .date-popover-footer .btn-link {
+    min-height: 44px;
   }
 }

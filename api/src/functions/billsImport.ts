@@ -22,7 +22,7 @@ app.http("billsImport", {
     const body = (await request.json().catch(() => null)) as ImportBody | null;
     if (!body || !Array.isArray(body.rows)) throw new HttpError(400, "rows must be an array");
     if (body.rows.length > MAX_IMPORT_ROWS) {
-      throw new HttpError(400, `rows must not exceed ${MAX_IMPORT_ROWS} per request — send in smaller batches`);
+      throw new HttpError(400, `rows must not exceed ${MAX_IMPORT_ROWS} per request, so send them in smaller batches`);
     }
 
     const result: ImportResult = { inserted: 0, errors: [] };
