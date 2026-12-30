@@ -27,7 +27,9 @@ function buildConfig(): sql.config {
       encrypt: true,
       trustServerCertificate: process.env.SQL_TRUST_SERVER_CERT === "true",
     },
-    pool: { max: 5, min: 0, idleTimeoutMillis: 30000 },
+    // Reconnecting is slow, so stay connected between clicks. It still has to let go eventually, or
+    // a serverless database could never pause.
+    pool: { max: 5, min: 0, idleTimeoutMillis: 5 * 60 * 1000 },
     // Azure SQL serverless auto-pauses on inactivity; the first connection after a pause can
     // take up to ~a minute to resume. 30s was shorter than that, so the very first request
     // after a pause would hard-fail with a connection timeout instead of just being slow.

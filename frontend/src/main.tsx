@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
+import { ApiError } from "./api/client";
 import App from "./App";
 import "./styles/theme.css";
 import "./styles/grid.css";
@@ -13,7 +14,8 @@ const queryClient = new QueryClient({
       // A couple of retries gives a query a real chance to ride out an Azure SQL serverless
       // cold-start blip (see SlowRequestBanner) instead of failing outright on the first flaky
       // attempt right after the database resumes.
-      retry: 2,
+      // Being signed out isn't a blip, so don't retry that.
+      retry: (failures, error) => failures < 2 && !(error instanceof ApiError && error.status === 401),
       refetchOnWindowFocus: false,
       // Without this, every route change remounts a query and — since the default staleTime is
       // 0 — refetches from the database immediately, even when nothing has changed since the
