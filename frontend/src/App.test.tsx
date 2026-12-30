@@ -221,3 +221,25 @@ test("marking a bill paid in the evening records the local date", async () => {
   await waitFor(() => expect(writes).toHaveLength(1));
   expect(writes[0].body).toEqual({ paidDate: "2026-12-29" });
 });
+
+test("the sort list for phones reorders the bills", async () => {
+  await openApp();
+  const notes = () => screen.getAllByText(/^A-note/).map((el) => el.textContent);
+  expect(notes()).toEqual(["A-note2", "A-note1"]);
+  fireEvent.change(screen.getByLabelText("Sort bills"), { target: { value: "dueDate:asc" } });
+  expect(notes()).toEqual(["A-note1", "A-note2"]);
+});
+
+test("the add form for phones closes after adding, and reopens if that fails", async () => {
+  await openApp();
+  failWrites = true;
+  fireEvent.click(screen.getByText("+ New bill"));
+  fireEvent.click(screen.getAllByLabelText("Payee")[0]);
+  fireEvent.click(await screen.findByRole("button", { name: "A-payee1" }));
+  fireEvent.click(screen.getByText("Select date"));
+  fireEvent.click(await screen.findByRole("button", { name: "Today" }));
+  fireEvent.click(screen.getByText("+ Add bill"));
+  expect(screen.getByText("+ New bill").getAttribute("aria-expanded")).toBe("false");
+  await screen.findByRole("alert");
+  expect(screen.getByText("Close").getAttribute("aria-expanded")).toBe("true");
+});
