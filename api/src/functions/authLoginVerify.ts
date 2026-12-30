@@ -28,8 +28,10 @@ app.http("authLoginVerify", {
     const result = await verifyAuthentication(body.response, challenge, credential);
     if (!result.verified) throw new HttpError(401, "authentication_not_verified");
 
-    await updateCredentialCounter(credential.credentialId, result.authenticationInfo.newCounter);
-    const user = await getUser(credential.userId);
+    const [user] = await Promise.all([
+      getUser(credential.userId),
+      updateCredentialCounter(credential.credentialId, result.authenticationInfo.newCounter),
+    ]);
 
     return withCookies({ status: 200, jsonBody: { verified: true } }, [
       clearChallengeCookie(),
