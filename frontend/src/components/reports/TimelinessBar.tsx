@@ -7,7 +7,7 @@ export default function TimelinessBar({ stats }: { stats: TimelinessStats }) {
     <div className="report-card">
       <h3>Payment timeliness</h3>
       {total === 0 ? (
-        <p className="report-empty">No paid bills yet — this fills in once bills are marked paid.</p>
+        <p className="report-empty">Mark a bill as paid to see this.</p>
       ) : (
         <>
           <div className="timeliness-track">

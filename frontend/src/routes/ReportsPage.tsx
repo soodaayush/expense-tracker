@@ -35,7 +35,7 @@ export default function ReportsPage() {
             aria-pressed={privacyMode}
             title={privacyMode ? "Show report details" : "Hide report details"}
           >
-            {privacyMode ? "🙈 Unhide" : "🙈 Privacy"}
+            {privacyMode ? "Show details" : "Hide details"}
           </button>
           <Link to="/" className="btn-link">
             Back to bills
@@ -47,7 +47,7 @@ export default function ReportsPage() {
       {billsQuery.isError && <p className="auth-error">Failed to load bills. {billsQuery.error.message}</p>}
 
       {billsQuery.data && bills.length === 0 && (
-        <p className="report-empty">No bills yet — reports will fill in once you add some.</p>
+        <p className="report-empty">No bills yet. Add some to see your reports.</p>
       )}
 
       {billsQuery.data && bills.length > 0 && (
@@ -80,7 +80,7 @@ export default function ReportsPage() {
                 stats.onTimeStreak.startDate && stats.onTimeStreak.endDate
                   ? stats.onTimeStreak.startDate === stats.onTimeStreak.endDate
                     ? formatDateShort(stats.onTimeStreak.startDate)
-                    : `${formatDateShort(stats.onTimeStreak.startDate)} – ${formatDateShort(stats.onTimeStreak.endDate)}`
+                    : `${formatDateShort(stats.onTimeStreak.startDate)} to ${formatDateShort(stats.onTimeStreak.endDate)}`
                   : "No streak yet"
               }
             />

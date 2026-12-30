@@ -16,7 +16,7 @@ export default function ColumnMapper({ headers, mapping, onChange }: ColumnMappe
             value={mapping[field] ?? ""}
             onChange={(e) => onChange({ ...mapping, [field]: e.target.value || null })}
           >
-            <option value="">— ignore —</option>
+            <option value="">Ignore</option>
             {headers.map((h) => (
               <option key={h} value={h}>
                 {h}

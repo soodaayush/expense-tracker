@@ -30,7 +30,7 @@ export default function SpendingTrendChart({ data, monthOverMonthChangePct }: Sp
     return (
       <div className="report-card">
         <h3>Spending over time</h3>
-        <p className="report-empty">No paid bills yet — this fills in once bills are marked paid.</p>
+        <p className="report-empty">Mark a bill as paid to see this.</p>
       </div>
     );
   }
