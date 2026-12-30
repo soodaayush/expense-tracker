@@ -118,8 +118,9 @@ export default function NotificationsPage() {
           </div>
 
           <p className="settings-hint">
-            You'll get one email per bill, sent once, {leadDays === 0 ? "on its due date" : `${leadDays} day${leadDays === 1 ? "" : "s"} before it's due`}
-            {" "}— bundled into a single daily summary sent around 9:00 AM in your time zone.
+            You'll be reminded about each bill once,{" "}
+            {leadDays === 0 ? "on its due date" : `${leadDays} day${leadDays === 1 ? "" : "s"} before it's due`}. Reminders
+            for the same day come in one email, around 9:00 AM in your time zone.
           </p>
 
           <button className="btn btn-primary" onClick={handleSave} disabled={updatePreferences.isPending}>

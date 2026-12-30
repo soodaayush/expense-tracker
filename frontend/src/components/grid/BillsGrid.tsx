@@ -71,7 +71,7 @@ const columns: ColumnDef<Bill>[] = [
       <ComboSelect
         value={row.original.paymentMethod ?? ""}
         options={gridMeta(table).paymentMethodOptions}
-        placeholder="—"
+        placeholder="None"
         label="Payment method"
         allowClear
         onCommit={(v) => gridMeta(table).patch(row.original.id, "paymentMethod", v)}
@@ -309,8 +309,8 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
         Previous
       </button>
       <span>
-        {formatQuarterLabel(currentQuarterKey)} ({quarterIndex + 1} of {quarters.length} quarters ·{" "}
-        {quarterBills.length} bills)
+        {formatQuarterLabel(currentQuarterKey)} ({quarterIndex + 1} of {quarters.length} quarters,{" "}
+        {quarterBills.length} {quarterBills.length === 1 ? "bill" : "bills"})
       </span>
       <button
         className="btn-link"
@@ -364,7 +364,7 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
             label="Payment method"
             value={draft.paymentMethod}
             options={paymentMethodOptions}
-            placeholder="—"
+            placeholder="None"
             allowClear
             onCommit={(v) => setDraft((d) => ({ ...d, paymentMethod: v }))}
             onAddOption={(v) => addPaymentMethod.mutate(v)}

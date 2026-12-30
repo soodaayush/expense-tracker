@@ -12,7 +12,7 @@ export default function LateByPayeeList({ payees, full }: LateByPayeeListProps) 
     <div className="report-card">
       <h3>Late payments by payee</h3>
       {payees.length === 0 ? (
-        <p className="report-empty">No late payments — everything's been paid on time.</p>
+        <p className="report-empty">No late payments. Everything's been paid on time.</p>
       ) : (
         <>
           <div className="bar-list">

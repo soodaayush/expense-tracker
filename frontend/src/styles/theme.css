@@ -362,7 +362,6 @@ h3 {
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: radial-gradient(circle at top, var(--color-primary-soft), var(--color-bg) 60%);
 }
 
 .auth-card {
@@ -413,11 +412,6 @@ h3 {
   font-size: 0.88rem;
   font-weight: 500;
   margin: 0;
-}
-
-.auth-error::before {
-  content: "⚠";
-  flex-shrink: 0;
 }
 
 .slow-request-banner {

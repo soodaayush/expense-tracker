@@ -65,7 +65,7 @@ export async function loginWithPasskey(): Promise<void> {
 // — so give it a clearer, actionable message instead of surfacing the raw platform text.
 export function describeAuthError(err: unknown): string {
   if (err instanceof Error && err.name === "NotAllowedError") {
-    return "The passkey prompt was interrupted or timed out — please try again.";
+    return "The passkey prompt was interrupted or timed out. Please try again.";
   }
   return err instanceof Error ? err.message : "Something went wrong";
 }

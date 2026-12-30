@@ -60,7 +60,7 @@ export function buildDigestEmail(
   origin: string
 ): { subject: string; html: string; plainText: string } {
   const subject =
-    bills.length === 1 ? `1 bill due soon — ${bills[0].payee}` : `${bills.length} bills due soon`;
+    bills.length === 1 ? `Bill due soon: ${bills[0].payee}` : `${bills.length} bills due soon`;
   const intro = bills.length === 1 ? "You have a bill coming due:" : `You have ${bills.length} bills coming due:`;
   const preferencesUrl = `${origin}/notifications`;
 
@@ -70,7 +70,7 @@ export function buildDigestEmail(
         <tr>
           <td style="padding:12px 16px;border-bottom:1px solid #e5e7eb;font-size:14px;color:#16181d;">${escapeHtml(b.payee)}</td>
           <td style="padding:12px 16px;border-bottom:1px solid #e5e7eb;font-size:14px;color:#6b7280;white-space:nowrap;">${formatDate(b.dueDate)}</td>
-          <td style="padding:12px 16px;border-bottom:1px solid #e5e7eb;font-size:14px;color:#16181d;text-align:right;font-weight:600;white-space:nowrap;">${b.amount != null ? currency.format(b.amount) : "—"}</td>
+          <td style="padding:12px 16px;border-bottom:1px solid #e5e7eb;font-size:14px;color:#16181d;text-align:right;font-weight:600;white-space:nowrap;">${b.amount != null ? currency.format(b.amount) : "No amount set"}</td>
         </tr>`
     )
     .join("");
@@ -84,7 +84,7 @@ export function buildDigestEmail(
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:12px;border:1px solid #e5e7eb;">
             <tr>
               <td style="padding:28px 28px 4px;">
-                <span style="font-size:20px;font-weight:700;color:#16181d;">💳 Bill Tracker</span>
+                <span style="font-size:20px;font-weight:700;color:#16181d;">Bill Tracker</span>
               </td>
             </tr>
             <tr>
@@ -129,7 +129,7 @@ export function buildDigestEmail(
   const plainText = [
     intro,
     "",
-    ...bills.map((b) => `- ${b.payee}: ${b.amount != null ? currency.format(b.amount) : "—"} due ${formatDate(b.dueDate)}`),
+    ...bills.map((b) => `- ${b.payee}: ${b.amount != null ? currency.format(b.amount) : "No amount set"} due ${formatDate(b.dueDate)}`),
     "",
     `Open Bill Tracker: ${origin}`,
     `Manage your notification preferences: ${preferencesUrl}`,
