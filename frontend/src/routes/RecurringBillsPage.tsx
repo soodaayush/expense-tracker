@@ -75,14 +75,14 @@ export default function RecurringBillsPage() {
                 {recurringBills.map((r) => (
                   <tr key={r.id}>
                     <td>{r.payee}</td>
-                    <td>{r.paymentMethod ?? "—"}</td>
+                    <td>{r.paymentMethod ?? "None"}</td>
                     <td>
                       <EditableCell
                         type="number"
                         label={`Amount for ${r.payee}`}
                         value={r.amount?.toString() ?? ""}
                         displayValue={r.amount != null ? currency.format(r.amount) : ""}
-                        placeholder="—"
+                        placeholder="Not set"
                         onCommit={(value) => handleAmount(r.id, value)}
                       />
                     </td>
