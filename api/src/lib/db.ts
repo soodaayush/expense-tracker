@@ -326,6 +326,8 @@ export async function updateBill(userId: string, id: string, patch: BillPatch): 
   }
   if ("dueDate" in patch) {
     setClauses.push("due_date = @dueDate");
+    // A new due date needs its own reminder. (SQL reads the old due_date here, not the new one.)
+    setClauses.push("reminder_sent_at = CASE WHEN due_date = @dueDate THEN reminder_sent_at END");
     request.input("dueDate", sql.Date, patch.dueDate ? parseDateOnly(patch.dueDate) : null);
   }
   if ("amount" in patch) {

@@ -14,7 +14,7 @@ A bill tracker I built to replace the spreadsheet I was using to keep track of w
 - CSV import with column mapping and a preview that flags bad rows, plus CSV export
 - Reports: spending over time, breakdowns by payee and payment method, on-time rate, average days early or late, late payments by payee, spending concentration, month over month change, a watchlist of payees whose bills are creeping up, and your longest current on-time streak
 - Email reminders sent once a day, at 9am in your time zone, with a digest of bills due soon
-- Privacy mode that blurs amounts, and automatic logout after a period of inactivity
+- Privacy mode that blurs amounts, and automatic logout after 15 minutes of inactivity, even if you closed the tab
 - Passkey accounts (WebAuthn). Sign-up is open, and each account's data is isolated from every other account
 
 ## Stack
