@@ -252,6 +252,10 @@
   text-overflow: ellipsis;
 }
 
+.combo-option:hover {
+  background: var(--color-primary-soft);
+}
+
 .combo-option-active {
   background: var(--color-primary-soft);
   color: var(--color-primary);
@@ -484,7 +488,7 @@
     min-height: 44px;
   }
 
-  .bills-table:not(.bill-cards) {
+  .bills-table:not(.bill-cards, .names-table) {
     min-width: 640px;
   }
 
@@ -533,10 +537,12 @@
     order: 1;
   }
 
+  .bill-cards .col-repeats,
   .bill-cards .col-dueDate {
     order: 2;
   }
 
+  .bill-cards .col-next,
   .bill-cards .col-paidDate {
     order: 3;
   }
@@ -557,6 +563,21 @@
 
   .bill-cards .empty-state {
     padding: 32px 0;
+  }
+
+  /* Plain text lines up with the cells that can be edited. */
+  .bill-cards .col-repeats,
+  .bill-cards .col-next,
+  .bill-cards .col-payee:not(:has(> *)),
+  .bill-cards .col-paymentMethod:not(:has(> *)) {
+    padding: 4px 6px;
+    overflow-wrap: anywhere;
+  }
+
+  .bill-cards .col-repeats::before,
+  .bill-cards .col-next::before,
+  .bill-cards .col-paymentMethod:not(:has(> *))::before {
+    padding: 0 !important;
   }
 
   .bill-cards .cell-input {

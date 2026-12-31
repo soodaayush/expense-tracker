@@ -41,7 +41,7 @@ export default function SpendingTrendChart({ data, monthOverMonthChangePct }: Sp
   const height = TOP_PADDING + PLOT_HEIGHT + AXIS_LABEL_HEIGHT;
 
   const x = (i: number) => LEFT_AXIS_WIDTH + (data.length === 1 ? plotWidth / 2 : i * BAND);
-  const y = (value: number) => TOP_PADDING + PLOT_HEIGHT - (value / max) * PLOT_HEIGHT;
+  const y = (value: number) => TOP_PADDING + PLOT_HEIGHT - (Math.max(value, 0) / max) * PLOT_HEIGHT;
 
   const linePoints = data.map((d, i) => `${x(i)},${y(d.total)}`).join(" ");
   const areaPoints = `${x(0)},${y(0)} ${linePoints} ${x(data.length - 1)},${y(0)}`;
@@ -55,8 +55,8 @@ export default function SpendingTrendChart({ data, monthOverMonthChangePct }: Sp
         <h3>Spending over time</h3>
         {monthOverMonthChangePct != null && (
           <span className="trend-delta">
-            {monthOverMonthChangePct >= 0 ? "▲" : "▼"} {Math.abs(Math.round(monthOverMonthChangePct * 100))}% vs last
-            month
+            {monthOverMonthChangePct >= 0 ? "▲" : "▼"} {Math.abs(Math.round(monthOverMonthChangePct * 100))}% vs{" "}
+            {formatMonthShort(data[data.length - 2].month)}
           </span>
         )}
       </div>

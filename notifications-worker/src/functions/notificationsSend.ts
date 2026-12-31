@@ -36,7 +36,7 @@ app.timer("notificationsSend", {
           // didn't get sent stay unmarked and go out tomorrow.
           await markNotificationCheckDone(user.userId, runDate);
           if (bills.length > 0 && user.email) {
-            await sendReminderDigest(user.email, bills);
+            await sendReminderDigest(user.email, bills, runDate);
             await markBillsReminded(
               user.userId,
               bills.map((b) => b.id)

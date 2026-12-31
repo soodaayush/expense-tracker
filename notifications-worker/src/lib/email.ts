@@ -24,8 +24,8 @@ function appOrigin(): string {
   return value;
 }
 
-export async function sendReminderDigest(to: string, bills: Bill[]): Promise<void> {
-  const { subject, html, plainText } = buildDigestEmail(bills, appOrigin());
+export async function sendReminderDigest(to: string, bills: Bill[], today: string): Promise<void> {
+  const { subject, html, plainText } = buildDigestEmail(bills, appOrigin(), today);
   const client = getEmailClient();
   const poller = await client.beginSend({
     senderAddress: senderAddress(),
@@ -55,13 +55,33 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
+function describeBills(bills: Bill[], today: string): { subject: string; intro: string } {
+  const overdue = bills.filter((b) => b.dueDate < today).length;
+  if (bills.length === 1) {
+    return overdue
+      ? { subject: `Bill overdue: ${bills[0].payee}`, intro: "You have an overdue bill:" }
+      : { subject: `Bill due soon: ${bills[0].payee}`, intro: "You have a bill coming due:" };
+  }
+  if (overdue === 0) {
+    return { subject: `${bills.length} bills due soon`, intro: `You have ${bills.length} bills coming due:` };
+  }
+  if (overdue === bills.length) {
+    return { subject: `${bills.length} bills overdue`, intro: `You have ${bills.length} overdue bills:` };
+  }
+  const upcoming = bills.length - overdue;
+  return {
+    subject: `${upcoming} bill${upcoming === 1 ? "" : "s"} due soon, ${overdue} overdue`,
+    intro: `You have ${upcoming} bill${upcoming === 1 ? "" : "s"} coming due and ${overdue} overdue:`,
+  };
+}
+
 export function buildDigestEmail(
   bills: Bill[],
-  origin: string
+  origin: string,
+  today: string // "YYYY-MM-DD" where the recipient is
 ): { subject: string; html: string; plainText: string } {
-  const subject =
-    bills.length === 1 ? `Bill due soon: ${bills[0].payee}` : `${bills.length} bills due soon`;
-  const intro = bills.length === 1 ? "You have a bill coming due:" : `You have ${bills.length} bills coming due:`;
+  const { subject, intro } = describeBills(bills, today);
+  const dueText = (b: Bill) => `${formatDate(b.dueDate)}${b.dueDate < today ? " (overdue)" : ""}`;
   const preferencesUrl = `${origin}/notifications`;
 
   const rows = bills
@@ -69,7 +89,7 @@ export function buildDigestEmail(
       (b) => `
         <tr>
           <td style="padding:12px 16px;border-bottom:1px solid #e5e7eb;font-size:14px;color:#16181d;">${escapeHtml(b.payee)}</td>
-          <td style="padding:12px 16px;border-bottom:1px solid #e5e7eb;font-size:14px;color:#6b7280;white-space:nowrap;">${formatDate(b.dueDate)}</td>
+          <td style="padding:12px 16px;border-bottom:1px solid #e5e7eb;font-size:14px;color:#6b7280;white-space:nowrap;">${dueText(b)}</td>
           <td style="padding:12px 16px;border-bottom:1px solid #e5e7eb;font-size:14px;color:#16181d;text-align:right;font-weight:600;white-space:nowrap;">${b.amount != null ? currency.format(b.amount) : "No amount set"}</td>
         </tr>`
     )
@@ -129,7 +149,7 @@ export function buildDigestEmail(
   const plainText = [
     intro,
     "",
-    ...bills.map((b) => `- ${b.payee}: ${b.amount != null ? currency.format(b.amount) : "No amount set"} due ${formatDate(b.dueDate)}`),
+    ...bills.map((b) => `- ${b.payee}: ${b.amount != null ? currency.format(b.amount) : "No amount set"} due ${dueText(b)}`),
     "",
     `Open Bill Tracker: ${origin}`,
     `Manage your notification preferences: ${preferencesUrl}`,

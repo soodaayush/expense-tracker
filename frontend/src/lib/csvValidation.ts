@@ -57,12 +57,36 @@ export function parseDateFlexible(input: string, order: DateOrder = "mdy"): stri
   return null;
 }
 
+// Reads both 1,234.56 and 1.234,56 (also with spaces between thousands), and (12.50) as negative.
+// Returns NaN for anything it can't be sure about, so the preview flags it instead of guessing.
 export function parseAmountFlexible(input: string): number | null {
-  const trimmed = input.trim();
-  if (!trimmed) return null;
-  const cleaned = trimmed.replace(/[$,]/g, "");
-  const parsed = Number(cleaned);
-  return Number.isFinite(parsed) ? parsed : NaN;
+  let text = input.trim();
+  if (!text) return null;
+  const bracketed = /^\((.*)\)$/.exec(text);
+  if (bracketed) text = `-${bracketed[1]}`;
+  text = text.replace(/[$€£\s']/g, "");
+
+  const lastComma = text.lastIndexOf(",");
+  const lastDot = text.lastIndexOf(".");
+  if (lastComma !== -1 && lastDot !== -1) {
+    // Whichever comes last is the decimal point.
+    text = lastComma > lastDot ? text.replace(/\./g, "").replace(",", ".") : text.replace(/,/g, "");
+  } else if (/^-?\d{1,3}(,\d{2,3})*,\d{3}$/.test(text)) {
+    text = text.replace(/,/g, "");
+  } else if (/^-?\d*,\d{1,2}$/.test(text)) {
+    text = text.replace(",", ".");
+  } else if (/^-?\d{1,3}(\.\d{3}){2,}$/.test(text)) {
+    text = text.replace(/\./g, "");
+  }
+  return /^-?(\d+\.?\d*|\.\d+)$/.test(text) ? Number(text) : NaN;
+}
+
+// The API's limits (api/src/lib/csv.ts), checked here too so the preview can point at the row.
+const MAX_NAME_LENGTH = 200;
+const MAX_AMOUNT = 9_999_999_999.99;
+
+function isSensibleYear(isoDate: string): boolean {
+  return isoDate >= "1900" && isoDate < "2200";
 }
 
 export const TARGET_FIELDS = ["payee", "paymentMethod", "amount", "dueDate", "paidDate", "notes"] as const;
@@ -101,42 +125,53 @@ export interface ValidatedRow {
   error?: string;
 }
 
+// Papa Parse puts a row's cells beyond the last column here.
+const EXTRA_CELLS = "__parsed_extra";
+
 export function normalizeRow(
-  raw: Record<string, string>,
+  raw: Record<string, string | string[]>,
   mapping: Record<TargetField, string | null>,
   dateOrder: DateOrder = "mdy"
 ): ValidatedRow {
-  const rawPayee = mapping.payee ? raw[mapping.payee] ?? "" : "";
-  const rawPaymentMethod = mapping.paymentMethod ? raw[mapping.paymentMethod] ?? "" : "";
-  const rawAmount = mapping.amount ? raw[mapping.amount] ?? "" : "";
-  const rawDueDate = mapping.dueDate ? raw[mapping.dueDate] ?? "" : "";
-  const rawPaidDate = mapping.paidDate ? raw[mapping.paidDate] ?? "" : "";
-  const rawNotes = mapping.notes ? raw[mapping.notes] ?? "" : "";
+  const cell = (field: TargetField): string => {
+    const value = mapping[field] ? raw[mapping[field]] : "";
+    return typeof value === "string" ? value : "";
+  };
+  const input: BillInput = {
+    payee: cell("payee").trim(),
+    paymentMethod: cell("paymentMethod").trim() || null,
+    amount: null,
+    dueDate: "",
+    paidDate: null,
+    notes: cell("notes"),
+  };
+  const invalid = (error: string): ValidatedRow => ({ input, valid: false, error });
 
-  const paymentMethod = rawPaymentMethod.trim() || null;
-
-  const payee = rawPayee.trim();
-  if (!payee) {
-    return { input: { payee: "", paymentMethod: null, amount: null, dueDate: "", paidDate: null, notes: "" }, valid: false, error: "Payee is required" };
+  const extra = raw[EXTRA_CELLS];
+  if (Array.isArray(extra) && extra.some((value) => value.trim())) {
+    return invalid("This row has more columns than the header row");
   }
 
-  const dueDate = parseDateFlexible(rawDueDate, dateOrder);
-  if (!dueDate) {
-    return { input: { payee, paymentMethod: null, amount: null, dueDate: "", paidDate: null, notes: "" }, valid: false, error: `Unrecognized due date: "${rawDueDate}"` };
+  if (!input.payee) return invalid("Payee is required");
+  if (input.payee.length > MAX_NAME_LENGTH) return invalid(`Payee is longer than ${MAX_NAME_LENGTH} characters`);
+  if (input.paymentMethod && input.paymentMethod.length > MAX_NAME_LENGTH) {
+    return invalid(`Payment method is longer than ${MAX_NAME_LENGTH} characters`);
   }
 
-  const amount = parseAmountFlexible(rawAmount);
-  if (amount !== null && Number.isNaN(amount)) {
-    return { input: { payee, paymentMethod: null, amount: null, dueDate, paidDate: null, notes: "" }, valid: false, error: `Unrecognized amount: "${rawAmount}"` };
+  const dueDate = parseDateFlexible(cell("dueDate"), dateOrder);
+  if (!dueDate || !isSensibleYear(dueDate)) return invalid(`Unrecognized due date: "${cell("dueDate")}"`);
+  input.dueDate = dueDate;
+
+  const amount = parseAmountFlexible(cell("amount"));
+  if (Number.isNaN(amount)) return invalid(`Unrecognized amount: "${cell("amount")}"`);
+  if (amount !== null && Math.abs(amount) > MAX_AMOUNT) return invalid(`Amount is too large: "${cell("amount")}"`);
+  input.amount = amount;
+
+  if (cell("paidDate").trim()) {
+    const paidDate = parseDateFlexible(cell("paidDate"), dateOrder);
+    if (!paidDate || !isSensibleYear(paidDate)) return invalid(`Unrecognized paid date: "${cell("paidDate")}"`);
+    input.paidDate = paidDate;
   }
 
-  let paidDate: string | null = null;
-  if (rawPaidDate.trim()) {
-    paidDate = parseDateFlexible(rawPaidDate, dateOrder);
-    if (!paidDate) {
-      return { input: { payee, paymentMethod, amount, dueDate, paidDate: null, notes: "" }, valid: false, error: `Unrecognized paid date: "${rawPaidDate}"` };
-    }
-  }
-
-  return { input: { payee, paymentMethod, amount, dueDate, paidDate, notes: rawNotes }, valid: true };
+  return { input, valid: true };
 }

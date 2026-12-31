@@ -1,11 +1,8 @@
 import { app } from "@azure/functions";
+import { checkName } from "../lib/csv";
 import { HttpError } from "../lib/errors";
 import { updatePayee } from "../lib/db";
 import { withAuth } from "../middleware/withAuth";
-
-interface UpdateBody {
-  name?: string;
-}
 
 app.http("payeesUpdate", {
   methods: ["PATCH"],
@@ -15,10 +12,10 @@ app.http("payeesUpdate", {
     const id = request.params.id;
     if (!id) throw new HttpError(400, "missing_id");
 
-    const body = (await request.json().catch(() => null)) as UpdateBody | null;
-    const name = body?.name?.trim();
-    if (!name) throw new HttpError(400, "name is required");
-    if (name.length > 200) throw new HttpError(400, "name is too long");
+    const body = (await request.json().catch(() => null)) as { name?: unknown } | null;
+    const checked = checkName(body?.name, "Name");
+    if (!checked.ok) throw new HttpError(400, checked.message);
+    const name = checked.value;
 
     try {
       const payee = await updatePayee(session.userId, id, name);

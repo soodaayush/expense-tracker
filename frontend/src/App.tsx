@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { fetchBills } from "./api/bills";
+import { setSignedOutHandler } from "./api/client";
 import { fetchPayees } from "./api/payees";
 import { fetchPaymentMethods } from "./api/paymentMethods";
 import Footer from "./components/Footer";
@@ -10,7 +11,7 @@ import { BILLS_KEY } from "./hooks/useBills";
 import { useIdleLogout } from "./hooks/useIdleLogout";
 import { PAYEES_KEY } from "./hooks/usePayees";
 import { PAYMENT_METHODS_KEY } from "./hooks/usePaymentMethods";
-import { useSession } from "./hooks/useSession";
+import { followOtherTabs, markSignedOut, useSession } from "./hooks/useSession";
 import { idleTimeLeft } from "./lib/idle";
 import BillsPage from "./routes/BillsPage";
 import ImportPage from "./routes/ImportPage";
@@ -41,6 +42,10 @@ function ProtectedRoute({ children, preloadBills = false }: { children: React.Re
 }
 
 export default function App() {
+  const queryClient = useQueryClient();
+  useEffect(() => setSignedOutHandler(() => markSignedOut(queryClient)), [queryClient]);
+  useEffect(() => followOtherTabs(queryClient), [queryClient]);
+
   return (
     <>
       <SlowRequestBanner />
