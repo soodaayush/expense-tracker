@@ -76,6 +76,25 @@ function mean(values: number[]): number {
 const RISING_COST_THRESHOLD = 0.15;
 const MAX_RISING_COSTS = 5;
 
+// 20 years. Past that it's a mistyped year, and filling it in would draw thousands of points.
+const MAX_FILLED_MONTHS = 240;
+
+// Adds the months nothing was paid, so the chart's spacing is right and "last month" really is the
+// month before.
+function fillEmptyMonths(months: MonthlySpend[]): void {
+  if (months.length < 2) return;
+  const number = (key: string) => Number(key.slice(0, 4)) * 12 + Number(key.slice(5, 7)) - 1;
+  const first = number(months[0].month);
+  const span = number(months[months.length - 1].month) - first + 1;
+  if (span > MAX_FILLED_MONTHS) return;
+  const totals = new Map(months.map((m) => [m.month, m.total]));
+  months.length = 0;
+  for (let n = first; n < first + span; n++) {
+    const month = `${Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, "0")}`;
+    months.push({ month, total: totals.get(month) ?? 0 });
+  }
+}
+
 export function computeReportStats(bills: Bill[]): ReportStats {
   let totalPaid = 0;
   let totalUnpaid = 0;
@@ -135,6 +154,7 @@ export function computeReportStats(bills: Bill[]): ReportStats {
   const monthlySpend = [...monthlyMap.entries()]
     .map(([month, total]) => ({ month, total }))
     .sort((a, b) => a.month.localeCompare(b.month));
+  fillEmptyMonths(monthlySpend);
 
   const toSortedCategories = (map: Map<string, { total: number; count: number }>): CategoryTotal[] =>
     [...map.entries()].map(([name, v]) => ({ name, ...v })).sort((a, b) => b.total - a.total);
@@ -148,7 +168,8 @@ export function computeReportStats(bills: Bill[]): ReportStats {
     .sort((a, b) => b.lateCount - a.lateCount);
 
   const top3Total = byPayee.slice(0, 3).reduce((sum, p) => sum + p.total, 0);
-  const concentrationTop3Pct = amountSum > 0 ? top3Total / amountSum : 0;
+  // Refunds can make the top three add up to more than the total.
+  const concentrationTop3Pct = amountSum > 0 ? Math.min(top3Total / amountSum, 1) : 0;
 
   let monthOverMonthChangePct: number | null = null;
   if (monthlySpend.length >= 2) {

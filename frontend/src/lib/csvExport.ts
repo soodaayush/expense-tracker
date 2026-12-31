@@ -26,7 +26,8 @@ export function billsToCsv(bills: Bill[]): string {
 }
 
 export function downloadCsv(filename: string, content: string): void {
-  const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
+  // Excel only reads accents correctly if the file starts with this marker.
+  const blob = new Blob(["\uFEFF", content], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;

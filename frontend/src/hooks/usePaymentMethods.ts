@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { addPaymentMethod, deletePaymentMethod, fetchPaymentMethods, updatePaymentMethod } from "../api/paymentMethods";
 import { PaymentMethod } from "../types/paymentMethod";
 import { BILLS_KEY } from "./useBills";
+import { RECURRING_BILLS_KEY } from "./useRecurringBills";
 
 export const PAYMENT_METHODS_KEY = ["paymentMethods"];
 
@@ -43,6 +44,7 @@ export function useUpdatePaymentMethod() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: PAYMENT_METHODS_KEY });
       queryClient.invalidateQueries({ queryKey: BILLS_KEY });
+      queryClient.invalidateQueries({ queryKey: RECURRING_BILLS_KEY });
     },
   });
 }

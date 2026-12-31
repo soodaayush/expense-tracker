@@ -1,8 +1,8 @@
-import Papa from "papaparse";
 import { useRef, useState } from "react";
+import { CsvRow, decodeCsv, parseCsv } from "../../lib/csvParse";
 
 interface CsvDropzoneProps {
-  onParsed: (headers: string[], rows: Record<string, string>[]) => void;
+  onParsed: (headers: string[], rows: CsvRow[]) => void;
 }
 
 export default function CsvDropzone({ onParsed }: CsvDropzoneProps) {
@@ -10,20 +10,14 @@ export default function CsvDropzone({ onParsed }: CsvDropzoneProps) {
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
 
-  function parseFile(file: File) {
+  async function parseFile(file: File) {
     setError(null);
-    Papa.parse<Record<string, string>>(file, {
-      header: true,
-      skipEmptyLines: true,
-      complete: (results) => {
-        if (results.errors.length) {
-          setError(results.errors[0].message);
-          return;
-        }
-        onParsed(results.meta.fields ?? [], results.data);
-      },
-      error: (err) => setError(err.message),
-    });
+    try {
+      const { headers, rows } = parseCsv(decodeCsv(new Uint8Array(await file.arrayBuffer())));
+      onParsed(headers, rows);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't read that file.");
+    }
   }
 
   return (
@@ -39,7 +33,7 @@ export default function CsvDropzone({ onParsed }: CsvDropzoneProps) {
         e.preventDefault();
         setDragging(false);
         const file = e.dataTransfer.files[0];
-        if (file) parseFile(file);
+        if (file) void parseFile(file);
       }}
     >
       <input
@@ -49,7 +43,8 @@ export default function CsvDropzone({ onParsed }: CsvDropzoneProps) {
         style={{ display: "none" }}
         onChange={(e) => {
           const file = e.target.files?.[0];
-          if (file) parseFile(file);
+          e.target.value = ""; // so choosing the same file again, once fixed, still counts
+          if (file) void parseFile(file);
         }}
       />
       <p>Drop a CSV file here, or click to choose one.</p>

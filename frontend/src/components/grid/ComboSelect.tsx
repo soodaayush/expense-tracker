@@ -27,7 +27,9 @@ export default function ComboSelect({
 }: ComboSelectProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
-  const [highlight, setHighlight] = useState(0);
+  // null until the arrow keys are used. Until then, Enter does whatever `defaultIndex` says.
+  const [highlight, setHighlight] = useState<number | null>(null);
+  const openRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   // Popover needs the anchor as state, not just a ref — see the comment in Popover.tsx.
@@ -39,8 +41,9 @@ export default function ComboSelect({
   }, [value, editing]);
 
   useEffect(() => {
+    openRef.current = editing;
     if (editing) inputRef.current?.focus();
-    setHighlight(0);
+    setHighlight(null);
   }, [editing]);
 
   useEffect(() => {
@@ -66,7 +69,22 @@ export default function ComboSelect({
   const showAddOption = draft.trim() && !exactMatch;
   const listItems = showAddOption ? [...filtered, "__add__"] : filtered;
 
+  // An exact match, then a name that starts with what was typed, then adding it as new. Matches in
+  // the middle ("Car Rent" for "Rent") are listed but have to be picked.
+  function defaultIndex(): number {
+    const query = draft.trim().toLowerCase();
+    if (!query) return -1;
+    const exact = listItems.findIndex((item) => item.toLowerCase() === query);
+    if (exact !== -1) return exact;
+    const prefix = filtered.findIndex((item) => item.toLowerCase().startsWith(query));
+    return prefix !== -1 ? prefix : listItems.length - 1;
+  }
+  const activeIndex = highlight ?? defaultIndex();
+
   function commit(next: string) {
+    // Clicking away can report both the click and the lost focus.
+    if (!openRef.current) return;
+    openRef.current = false;
     setEditing(false);
     const trimmed = next.trim();
     if (!trimmed) {
@@ -120,18 +138,27 @@ export default function ComboSelect({
         placeholder={placeholder}
         title={label}
         aria-label={label}
-        onChange={(e) => setDraft(e.target.value)}
+        maxLength={200}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          setHighlight(null);
+        }}
+        onBlur={(e) => {
+          // Tabbing to the next field. Clicks elsewhere are handled above.
+          if (e.relatedTarget && !popoverRef.current?.contains(e.relatedTarget)) commit(draft);
+        }}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown") {
             e.preventDefault();
-            setHighlight((h) => Math.min(h + 1, listItems.length - 1));
+            setHighlight(Math.min(activeIndex + 1, listItems.length - 1));
           } else if (e.key === "ArrowUp") {
             e.preventDefault();
-            setHighlight((h) => Math.max(h - 1, 0));
+            setHighlight(Math.max(activeIndex - 1, 0));
           } else if (e.key === "Enter") {
             e.preventDefault();
-            const chosen = listItems[highlight];
-            selectItem(chosen ?? draft);
+            // Opening the list and pressing Enter changes nothing.
+            if (highlight === null && draft === value) commit(value);
+            else selectItem(listItems[activeIndex] ?? draft);
           } else if (e.key === "Escape") {
             setDraft(value);
             setEditing(false);
@@ -143,9 +170,8 @@ export default function ComboSelect({
           <button
             key={item}
             type="button"
-            className={`combo-option${i === highlight ? " combo-option-active" : ""}`}
+            className={`combo-option${i === activeIndex ? " combo-option-active" : ""}`}
             onMouseDown={(e) => e.preventDefault()}
-            onMouseEnter={() => setHighlight(i)}
             onClick={() => selectItem(item)}
           >
             {item === "__add__" ? `+ Add "${draft.trim()}"` : item}

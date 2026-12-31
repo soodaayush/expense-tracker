@@ -101,7 +101,7 @@ You're logged in right away with an empty bill list. Use "Add passkey" in the he
 
 ### Checking a change by hand
 
-`npm test` runs the automated tests. They cover date handling, CSV validation, reminder timing, and the bills grid against a fake API, but not the database or real passkeys. This is what I click through before calling something done:
+`npm test` runs the automated tests. They cover date handling, CSV reading and validation, reports, reminder timing and wording, and the bills grid against a fake API, but not the database or real passkeys. This is what I click through before calling something done:
 
 1. Create an account and confirm you land on an empty bill list
 2. Add a bill and edit every field inline (click a cell, Enter or blur saves, Escape cancels)

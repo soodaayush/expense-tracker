@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { addPayee, deletePayee, fetchPayees, updatePayee } from "../api/payees";
 import { Payee } from "../types/payee";
 import { BILLS_KEY } from "./useBills";
+import { RECURRING_BILLS_KEY } from "./useRecurringBills";
 
 export const PAYEES_KEY = ["payees"];
 
@@ -45,6 +46,7 @@ export function useUpdatePayee() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: PAYEES_KEY });
       queryClient.invalidateQueries({ queryKey: BILLS_KEY });
+      queryClient.invalidateQueries({ queryKey: RECURRING_BILLS_KEY });
     },
   });
 }

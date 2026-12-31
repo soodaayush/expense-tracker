@@ -47,7 +47,8 @@ app.http("billsImport", {
       } catch (err) {
         // Not the rows' fault, so fail the request and let the client offer a retry.
         if (isDatabaseUnavailable(err)) throw err;
-        const message = (err as Error).message ?? "insert_failed";
+        console.error("import batch failed", err);
+        const message = "Couldn't be saved. Please try importing it again.";
         for (const v of validRows) {
           result.errors.push({ rowIndex: v.rowIndex, message });
         }

@@ -15,7 +15,7 @@
     "start": "func start",
     "typecheck": "tsc --noEmit",
     "pretest": "npm run build",
-    "test": "node --test test/csv.test.js test/errors.test.js test/recurring.test.js"
+    "test": "node --test test/csv.test.js test/errors.test.js test/recurring.test.js test/requests.test.js"
   },
   "dependencies": {
     "@azure/functions": "^4.5.1",

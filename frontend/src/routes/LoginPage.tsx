@@ -65,6 +65,7 @@ export default function LoginPage() {
               <input
                 type="text"
                 value={displayName}
+                maxLength={100}
                 onChange={(e) => setDisplayName(e.target.value)}
                 placeholder="e.g. Personal, or your name"
               />
