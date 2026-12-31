@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import App from "./App";
-import { IDLE_TIMEOUT_MS } from "./hooks/useIdleLogout";
+import { IDLE_TIMEOUT_MS } from "./lib/idle";
 import { Bill } from "./types/bill";
 import { RecurringBill } from "./types/recurringBill";
 
@@ -14,6 +14,7 @@ let nextLogin: string;
 let failWrites: boolean;
 let bills: Record<string, Bill[]>;
 let recurring: RecurringBill[];
+let storage: Map<string, string>;
 let writes: { method: string; url: string; body: Partial<Bill> }[];
 
 function bill(owner: string, n: number): Bill {
@@ -62,7 +63,11 @@ beforeEach(() => {
   recurring = [];
   vi.stubGlobal("fetch", fakeFetch);
   // Newer Node versions define their own unusable localStorage, which hides jsdom's.
-  vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+  storage = new Map();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value),
+  });
 });
 
 afterEach(() => {
@@ -109,6 +114,38 @@ test("the next account doesn't see the previous one's bills after an idle logout
   await openApp();
   await act(() => vi.advanceTimersByTimeAsync(IDLE_TIMEOUT_MS));
   await logInAsNextUser();
+});
+
+test("coming back to a closed tab after the idle limit needs a new login", async () => {
+  storage.set("lastActiveAt", String(Date.now() - IDLE_TIMEOUT_MS));
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  await screen.findByText("Log in with passkey");
+  expect(user).toBeNull(); // the server session ended too
+  await logInAsNextUser();
+});
+
+test("coming back to a closed tab sooner stays signed in", async () => {
+  storage.set("lastActiveAt", String(Date.now() - IDLE_TIMEOUT_MS + 60_000));
+  await openApp();
+  await settle();
+  expect(user).toBe("A");
+});
+
+test("being active in another tab keeps this one signed in", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  await openApp();
+  await act(() => vi.advanceTimersByTimeAsync(IDLE_TIMEOUT_MS - 60_000));
+  storage.set("lastActiveAt", String(Date.now()));
+  await act(() => vi.advanceTimersByTimeAsync(120_000));
+  expect(screen.getByText("A-note1")).toBeTruthy();
+  await act(() => vi.advanceTimersByTimeAsync(IDLE_TIMEOUT_MS));
+  await screen.findByText("Log in with passkey");
 });
 
 test("an edit in progress survives another save finishing", async () => {

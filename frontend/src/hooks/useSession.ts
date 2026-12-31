@@ -1,5 +1,6 @@
 import { QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import { fetchSession } from "../api/auth";
+import { fetchSession, logout } from "../api/auth";
+import { idleTimeLeft, recordActivity } from "../lib/idle";
 
 const SESSION_KEY = ["session"];
 
@@ -17,14 +18,22 @@ export function endSession(queryClient: QueryClient) {
 // Also clears on sign-in, since a session can end without a logout (e.g. the cookie expiring).
 export async function startSession(queryClient: QueryClient) {
   clearUserData(queryClient);
+  recordActivity();
   await queryClient.invalidateQueries({ queryKey: SESSION_KEY });
+}
+
+// Someone who closed the tab and came back after the idle limit is signed out before anything loads.
+async function checkSession() {
+  if (idleTimeLeft() > 0) return fetchSession();
+  await logout().catch(() => {});
+  return { authenticated: false };
 }
 
 export function useSession() {
   const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: SESSION_KEY,
-    queryFn: fetchSession,
+    queryFn: checkSession,
     staleTime: 60_000,
   });
 

@@ -102,7 +102,8 @@ export function computeReportStats(bills: Bill[]): ReportStats {
   for (const bill of bills) {
     const amount = bill.amount ?? 0;
     amountSum += amount;
-    amountCount += 1;
+    // A bill whose amount isn't known yet isn't a $0 bill, so it doesn't pull the average down.
+    if (bill.amount !== null) amountCount += 1;
 
     if (!payeeBillsMap.has(bill.payee)) payeeBillsMap.set(bill.payee, []);
     payeeBillsMap.get(bill.payee)!.push(bill);

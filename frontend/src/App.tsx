@@ -11,6 +11,7 @@ import { useIdleLogout } from "./hooks/useIdleLogout";
 import { PAYEES_KEY } from "./hooks/usePayees";
 import { PAYMENT_METHODS_KEY } from "./hooks/usePaymentMethods";
 import { useSession } from "./hooks/useSession";
+import { idleTimeLeft } from "./lib/idle";
 import BillsPage from "./routes/BillsPage";
 import ImportPage from "./routes/ImportPage";
 import LoginPage from "./routes/LoginPage";
@@ -27,7 +28,7 @@ function ProtectedRoute({ children, preloadBills = false }: { children: React.Re
   // Ask for the page's data alongside the session check instead of after it. The API checks the
   // session itself, so someone who's signed out just gets a 401.
   useEffect(() => {
-    if (!preloadBills) return;
+    if (!preloadBills || idleTimeLeft() <= 0) return;
     void queryClient.prefetchQuery({ queryKey: BILLS_KEY, queryFn: fetchBills });
     void queryClient.prefetchQuery({ queryKey: PAYEES_KEY, queryFn: fetchPayees });
     void queryClient.prefetchQuery({ queryKey: PAYMENT_METHODS_KEY, queryFn: fetchPaymentMethods });
