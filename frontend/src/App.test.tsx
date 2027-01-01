@@ -243,3 +243,31 @@ test("the add form for phones closes after adding, and reopens if that fails", a
   await screen.findByRole("alert");
   expect(screen.getByText("Close").getAttribute("aria-expanded")).toBe("true");
 });
+
+test("changing the filter or search from an older quarter doesn't crash", async () => {
+  bills.A = [
+    { ...bill("A", 1), dueDate: "2026-12-01" },
+    { ...bill("A", 2), dueDate: "2026-08-01", paidDate: "2026-08-01" },
+    { ...bill("A", 3), dueDate: "2026-05-01", paidDate: "2026-05-01" },
+  ];
+  await openApp();
+  // Each paid row has a "Paid" button too; the filter comes first.
+  const filter = (name: string) => screen.getAllByRole("button", { name })[0];
+  const goBack = () => fireEvent.click(screen.getAllByText("Previous")[0]);
+
+  goBack();
+  goBack();
+  fireEvent.click(filter("Unpaid"));
+  expect(screen.getByText("A-note1")).toBeTruthy();
+
+  fireEvent.click(filter("All"));
+  goBack();
+  goBack();
+  fireEvent.click(filter("Paid"));
+  expect(screen.getByText("A-note2")).toBeTruthy();
+
+  fireEvent.click(filter("All"));
+  goBack();
+  fireEvent.change(screen.getByPlaceholderText(/Search payee/), { target: { value: "payee1" } });
+  expect(screen.getByText("A-note1")).toBeTruthy();
+});
