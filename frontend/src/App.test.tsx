@@ -449,3 +449,31 @@ test("a new user's reminders default to their own time zone", async () => {
   fireEvent.change(screen.getByLabelText("Remind me this many days before"), { target: { value: "14" } });
   expect(screen.getByText(/only added a week ahead/)).toBeTruthy();
 });
+
+test("changing the filter or search from an older quarter doesn't crash", async () => {
+  bills.A = [
+    { ...bill("A", 1), dueDate: "2026-12-01" },
+    { ...bill("A", 2), dueDate: "2026-08-01", paidDate: "2026-08-01" },
+    { ...bill("A", 3), dueDate: "2026-05-01", paidDate: "2026-05-01" },
+  ];
+  await openApp();
+  // Each paid row has a "Paid" button too; the filter comes first.
+  const filter = (name: string) => screen.getAllByRole("button", { name })[0];
+  const goBack = () => fireEvent.click(screen.getAllByText("Previous")[0]);
+
+  goBack();
+  goBack();
+  fireEvent.click(filter("Unpaid"));
+  expect(screen.getByText("A-note1")).toBeTruthy();
+
+  fireEvent.click(filter("All"));
+  goBack();
+  goBack();
+  fireEvent.click(filter("Paid"));
+  expect(screen.getByText("A-note2")).toBeTruthy();
+
+  fireEvent.click(filter("All"));
+  goBack();
+  fireEvent.change(screen.getByPlaceholderText(/Search payee/), { target: { value: "payee1" } });
+  expect(screen.getByText("A-note1")).toBeTruthy();
+});
