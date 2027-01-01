@@ -208,8 +208,8 @@ BEGIN
 END
 GO
 
--- One reminder ever per bill (not a log table with a type column) since v1 has exactly one
--- notification kind — a bill re-entering the lead-time window after this is set never re-fires.
+-- One reminder per due date (not a log table with a type column) since v1 has exactly one
+-- notification kind. The API clears this when a bill's due date changes.
 IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.Bills') AND name = 'reminder_sent_at')
   ALTER TABLE dbo.Bills ADD reminder_sent_at DATETIME2(3) NULL;
 GO
