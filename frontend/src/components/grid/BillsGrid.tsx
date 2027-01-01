@@ -185,7 +185,6 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
   );
   const createBill = useCreateBill((input) => {
     setGridError(`Couldn't add the ${input.payee} bill. Please try again.`);
-    setFocusQuarter(null);
     setAddOpen(true);
     // Give back what was typed, unless the next bill has already been started.
     setDraft((current) =>
@@ -210,8 +209,9 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
   const paymentMethodOptions = (paymentMethodsQuery.data ?? []).map((p) => p.name);
 
   const [sorting, setSorting] = useState<SortingState>([{ id: "dueDate", desc: true }]);
-  const [quarterIndex, setQuarterIndex] = useState(0);
-  const [focusQuarter, setFocusQuarter] = useState<string | null>(null);
+  // The quarter itself rather than its position, which shifts as quarters come and go. null means
+  // the newest one.
+  const [selectedQuarter, setSelectedQuarter] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [draft, setDraft] = useState(emptyDraft);
@@ -228,37 +228,21 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
     });
   }, [bills, search, statusFilter]);
 
-  // Quarters (by due date) newest-first, so index 0 always lines up with the default
-  // due-date-descending sort and with "jump back to the newest quarter" below.
+  // Quarters (by due date) newest-first, matching the default sort.
   const quarters = useMemo(() => {
     const keys = new Set(filteredBills.map((bill) => quarterKey(bill.dueDate)));
     return [...keys].sort().reverse();
   }, [filteredBills]);
 
-  // Narrowing the filter/search can leave a previously-valid quarter index pointing past the
-  // end of the new result set — jump back to the newest quarter whenever what's being filtered
-  // changes.
+  // A new search or filter starts from its newest result.
   useEffect(() => {
-    setQuarterIndex(0);
+    setSelectedQuarter(null);
   }, [search, statusFilter]);
 
-  // Deleting the last bill in a quarter (or any other shrink not caused by search/statusFilter)
-  // can also leave the index out of range — clamp it back onto the list.
-  useEffect(() => {
-    setQuarterIndex((i) => Math.min(i, Math.max(quarters.length - 1, 0)));
-  }, [quarters.length]);
-
-  // After adding a bill, jump to whichever quarter it landed in — otherwise a bill due outside
-  // the currently-viewed quarter would silently vanish from the grid the moment it's created.
-  useEffect(() => {
-    if (!focusQuarter) return;
-    const idx = quarters.indexOf(focusQuarter);
-    if (idx !== -1) {
-      setQuarterIndex(idx);
-      setFocusQuarter(null);
-    }
-  }, [focusQuarter, quarters]);
-
+  // If the selected quarter has no bills left (deleted, moved or filtered out), show the closest
+  // earlier one, or the oldest there is.
+  const closestIndex = quarters.findIndex((key) => selectedQuarter === null || key <= selectedQuarter);
+  const quarterIndex = closestIndex === -1 ? Math.max(quarters.length - 1, 0) : closestIndex;
   const currentQuarterKey = quarters[quarterIndex];
   const quarterBills = useMemo(
     () => (currentQuarterKey ? filteredBills.filter((bill) => quarterKey(bill.dueDate) === currentQuarterKey) : []),
@@ -324,7 +308,8 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
       notes: draft.notes,
       repeat: draft.repeat === "" ? null : draft.repeat,
     });
-    setFocusQuarter(quarterKey(draft.dueDate));
+    // Go to the quarter it landed in, or it would seem to vanish.
+    setSelectedQuarter(quarterKey(draft.dueDate));
     setDraft(emptyDraft);
     setAddOpen(false);
   }
@@ -333,7 +318,7 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
     <div className="grid-pager">
       <button
         className="btn-link"
-        onClick={() => setQuarterIndex((i) => Math.min(i + 1, quarters.length - 1))}
+        onClick={() => setSelectedQuarter(quarters[quarterIndex + 1])}
         disabled={quarterIndex >= quarters.length - 1}
       >
         Previous
@@ -344,7 +329,7 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
       </span>
       <button
         className="btn-link"
-        onClick={() => setQuarterIndex((i) => Math.max(i - 1, 0))}
+        onClick={() => setSelectedQuarter(quarters[quarterIndex - 1])}
         disabled={quarterIndex <= 0}
       >
         Next
