@@ -61,6 +61,21 @@ export function getPool(): Promise<ConnectionPool> {
   return poolPromise;
 }
 
+const DEADLOCK = 1205;
+
+// When two saves block each other, the database cancels one, undoes it and asks for it to be rerun.
+// Only for work that is a single transaction, so that running it again can't save anything twice.
+async function retryDeadlocks<T>(work: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await work();
+    } catch (err) {
+      if ((err as { number?: number }).number !== DEADLOCK || attempt === 5) throw err;
+      await new Promise((resolve) => setTimeout(resolve, Math.random() * 50 * attempt));
+    }
+  }
+}
+
 // Dates round-trip as "YYYY-MM-DD" strings at the API boundary; SQL's DATE columns
 // have no time component, so constructing/reading at UTC midnight is safe and stable.
 function parseDateOnly(value: string): Date {
@@ -216,7 +231,10 @@ async function findOrCreateIds(
 // wrapped in a transaction so a chunk either fully lands or fully rolls back (safe to retry).
 export async function bulkCreateBills(userId: string, rows: BillInput[]): Promise<{ inserted: number }> {
   if (rows.length === 0) return { inserted: 0 };
+  return retryDeadlocks(() => insertBills(userId, rows));
+}
 
+async function insertBills(userId: string, rows: BillInput[]): Promise<{ inserted: number }> {
   const pool = await getPool();
   const transaction = new sql.Transaction(pool);
   await transaction.begin();
@@ -358,7 +376,7 @@ export async function createRecurringBill(userId: string, input: BillInput, freq
   const paymentMethodId = input.paymentMethod
     ? (await findOrCreatePaymentMethodId(userId, input.paymentMethod)).id
     : null;
-  await pool
+  await retryDeadlocks(() => pool
     .request()
     .input("billId", sql.UniqueIdentifier, billId)
     .input("recurringId", sql.UniqueIdentifier, randomUUID())
@@ -376,13 +394,16 @@ export async function createRecurringBill(userId: string, input: BillInput, freq
        WHILE dbo.RecurringDueDate(@dueDate, @frequency, @next) < @today SET @next += 1;
 
        BEGIN TRANSACTION;
+       -- CreateUpcomingBills looks through everyone's schedules, so two people adding one at the
+       -- same moment would block each other. This makes them take turns.
+       EXEC sp_getapplock @Resource = 'RecurringBills', @LockMode = 'Exclusive', @LockTimeout = 10000;
        INSERT INTO dbo.Bills (id, user_id, payee_id, payment_method_id, amount, due_date, paid_date, notes)
        VALUES (@billId, @userId, @payeeId, @paymentMethodId, @amount, @dueDate, @paidDate, @notes);
        INSERT INTO dbo.RecurringBills (id, user_id, payee_id, payment_method_id, amount, notes, frequency, start_date, next_occurrence)
        VALUES (@recurringId, @userId, @payeeId, @paymentMethodId, @amount, @notes, @frequency, @dueDate, @next);
        EXEC dbo.CreateUpcomingBills @userId = @userId;
        COMMIT TRANSACTION;`
-    );
+    ));
   return getBillById(userId, billId);
 }
 
@@ -752,7 +773,7 @@ export async function saveNotificationPreferences(
     .input("timeZone", sql.NVarChar(100), prefs.timeZone)
     .input("updatedAt", sql.DateTime2, new Date())
     .query(
-      `MERGE dbo.NotificationPreferences AS target
+      `MERGE dbo.NotificationPreferences WITH (HOLDLOCK) AS target
        USING (SELECT @userId AS user_id) AS src
        ON target.user_id = src.user_id
        WHEN MATCHED THEN
