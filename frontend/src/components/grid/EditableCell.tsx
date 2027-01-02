@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { sanitizeAmountInput } from "../../lib/numberInput";
+import { isAmount, sanitizeAmountInput } from "../../lib/numberInput";
 
 interface EditableCellProps {
   value: string;
@@ -8,6 +8,7 @@ interface EditableCellProps {
   placeholder?: string;
   align?: "left" | "right";
   label?: string;
+  maxLength?: number;
   onCommit: (value: string) => void;
 }
 
@@ -18,6 +19,7 @@ export default function EditableCell({
   placeholder,
   align = "left",
   label,
+  maxLength,
   onCommit,
 }: EditableCellProps) {
   const [editing, setEditing] = useState(false);
@@ -33,6 +35,8 @@ export default function EditableCell({
   }, [editing]);
 
   function commit() {
+    // A lone "-" or "." isn't an amount, and saving it would wipe the one that's there.
+    if (type === "number" && draft !== "" && !isAmount(draft)) return cancel();
     setEditing(false);
     if (draft !== value) onCommit(draft);
   }
@@ -52,6 +56,7 @@ export default function EditableCell({
         inputMode={type === "number" ? "decimal" : undefined}
         value={draft}
         placeholder={placeholder}
+        maxLength={maxLength}
         title={label}
         aria-label={label}
         onChange={(e) => setDraft(type === "number" ? sanitizeAmountInput(e.target.value) : e.target.value)}

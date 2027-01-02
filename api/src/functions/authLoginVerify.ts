@@ -16,12 +16,16 @@ app.http("authLoginVerify", {
   route: "auth/login/verify",
   authLevel: "anonymous",
   handler: withErrors(async (request) => {
-    const body = (await request.json()) as VerifyBody;
+    const body = (await request.json().catch(() => null)) as VerifyBody | null;
+    const credentialId = body?.response?.id;
+    if (!body || typeof credentialId !== "string" || credentialId.length > 500) {
+      throw new HttpError(400, "authentication_not_verified");
+    }
 
     const challenge = readChallengeCookie(request);
     if (!challenge) throw new HttpError(400, "missing_or_expired_challenge");
 
-    const credential = await getCredential(body.response.id);
+    const credential = await getCredential(credentialId);
     if (!credential) throw new HttpError(401, "unknown_credential");
     if (!credential.userId) throw new HttpError(401, "credential_needs_migration");
 

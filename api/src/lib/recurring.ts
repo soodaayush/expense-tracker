@@ -15,7 +15,7 @@ export function validateRecurringBill(raw: unknown): RecurringValidation {
   }
   // Keeps a mistyped year from producing an absurd schedule.
   if (bill.row.dueDate < "2000" || bill.row.dueDate >= "2100") {
-    return { ok: false, message: "dueDate must be between 2000 and 2099 for a repeating bill" };
+    return { ok: false, message: "Due date must be between the years 2000 and 2099 for a repeating bill." };
   }
   return { ok: true, bill: bill.row, frequency };
 }

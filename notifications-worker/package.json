@@ -14,7 +14,7 @@
     "start": "func start",
     "typecheck": "tsc --noEmit",
     "pretest": "npm run build",
-    "test": "node --test test/schedule.test.js"
+    "test": "node --test test/schedule.test.js test/email.test.js"
   },
   "dependencies": {
     "@azure/communication-email": "^1.1.0",

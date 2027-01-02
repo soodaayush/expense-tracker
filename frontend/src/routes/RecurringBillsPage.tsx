@@ -60,7 +60,7 @@ export default function RecurringBillsPage() {
       {recurringQuery.data && (
         <div className="grid-wrapper">
           <div className="table-scroll">
-            <table className="bills-table">
+            <table className="bills-table bill-cards">
               <thead>
                 <tr>
                   <th>Payee</th>
@@ -74,9 +74,11 @@ export default function RecurringBillsPage() {
               <tbody className={privacyMode ? "privacy-blur" : ""}>
                 {recurringBills.map((r) => (
                   <tr key={r.id}>
-                    <td>{r.payee}</td>
-                    <td>{r.paymentMethod ?? "None"}</td>
-                    <td>
+                    <td className="col-payee">{r.payee}</td>
+                    <td className="col-paymentMethod" data-label="Payment method">
+                      {r.paymentMethod ?? "None"}
+                    </td>
+                    <td className="col-amount">
                       <EditableCell
                         type="number"
                         label={`Amount for ${r.payee}`}
@@ -86,9 +88,13 @@ export default function RecurringBillsPage() {
                         onCommit={(value) => handleAmount(r.id, value)}
                       />
                     </td>
-                    <td>{describeSchedule(r.frequency, r.startDate)}</td>
-                    <td>{formatDisplayDate(r.nextDueDate)}</td>
-                    <td>
+                    <td className="col-repeats" data-label="Repeats">
+                      {describeSchedule(r.frequency, r.startDate)}
+                    </td>
+                    <td className="col-next" data-label="Next to be added">
+                      {formatDisplayDate(r.nextDueDate)}
+                    </td>
+                    <td className="col-actions">
                       {confirmingId === r.id ? (
                         <span className="row-confirm">
                           <button className="btn-chip btn-chip-danger" onClick={() => handleStop(r.id)}>

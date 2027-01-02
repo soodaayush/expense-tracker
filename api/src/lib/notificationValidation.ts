@@ -1,6 +1,7 @@
 import { NotificationPreferences, NotificationPreferencesPatch } from "../shared/types";
 
 // Deliberately loose — "just check if an email looks like an email," not full RFC 5322.
+const MAX_EMAIL_LENGTH = 254;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // 9am is the only send hour now — no longer user-configurable in the frontend (see
@@ -24,7 +25,9 @@ export function validateNotificationPreferencesPatch(raw: unknown): PatchValidat
       patch.email = null;
     } else {
       const email = typeof row.email === "string" ? row.email.trim() : "";
-      if (!EMAIL_RE.test(email)) return { ok: false, message: "email doesn't look valid" };
+      if (email.length > MAX_EMAIL_LENGTH || !EMAIL_RE.test(email)) {
+        return { ok: false, message: "That email address doesn't look valid." };
+      }
       patch.email = email;
     }
   }
@@ -35,11 +38,10 @@ export function validateNotificationPreferencesPatch(raw: unknown): PatchValidat
   }
 
   if ("leadDays" in row) {
-    const leadDays = Number(row.leadDays);
-    if (!Number.isInteger(leadDays) || leadDays < 0 || leadDays > 90) {
-      return { ok: false, message: "leadDays must be an integer between 0 and 90" };
+    if (!Number.isInteger(row.leadDays) || Number(row.leadDays) < 0 || Number(row.leadDays) > 90) {
+      return { ok: false, message: "Days before the due date must be a whole number from 0 to 90." };
     }
-    patch.leadDays = leadDays;
+    patch.leadDays = Number(row.leadDays);
   }
 
   if ("sendHour" in row) {

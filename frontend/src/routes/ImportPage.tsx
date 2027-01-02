@@ -4,15 +4,16 @@ import ColumnMapper from "../components/import/ColumnMapper";
 import CsvDropzone from "../components/import/CsvDropzone";
 import ImportPreviewTable from "../components/import/ImportPreviewTable";
 import { IMPORT_CHUNK_SIZE, useImportBills } from "../hooks/useBills";
+import { CsvRow } from "../lib/csvParse";
 import { DateOrder, detectDateOrder, guessColumnMapping, normalizeRow, TargetField } from "../lib/csvValidation";
-import { BillInput } from "../types/bill";
+import { BillInput, ImportResult } from "../types/bill";
 
 type Step = "upload" | "map" | "preview" | "importing" | "done";
 
 export default function ImportPage() {
   const [step, setStep] = useState<Step>("upload");
   const [headers, setHeaders] = useState<string[]>([]);
-  const [rawRows, setRawRows] = useState<Record<string, string>[]>([]);
+  const [rawRows, setRawRows] = useState<CsvRow[]>([]);
   const [mapping, setMapping] = useState<Record<TargetField, string | null>>({
     payee: null,
     paymentMethod: null,
@@ -26,6 +27,7 @@ export default function ImportPage() {
   // from prior tries — lets a retry resend only what's left instead of the whole import.
   const [pendingRows, setPendingRows] = useState<BillInput[]>([]);
   const [importedBeforeThisAttempt, setImportedBeforeThisAttempt] = useState(0);
+  const [failedRows, setFailedRows] = useState<string[]>([]);
 
   const importMutation = useImportBills();
 
@@ -33,7 +35,7 @@ export default function ImportPage() {
   const [chosenDateOrder, setChosenDateOrder] = useState<DateOrder | null>(null);
   const dateGuess = useMemo(() => {
     const columns = [mapping.dueDate, mapping.paidDate].filter((c): c is string => c !== null);
-    return detectDateOrder(rawRows.flatMap((r) => columns.map((c) => r[c] ?? "")));
+    return detectDateOrder(rawRows.flatMap((r) => columns.map((c) => String(r[c] ?? ""))));
   }, [rawRows, mapping.dueDate, mapping.paidDate]);
   const dateOrder = chosenDateOrder ?? dateGuess.order ?? "mdy";
 
@@ -42,7 +44,7 @@ export default function ImportPage() {
     [rawRows, mapping, dateOrder]
   );
 
-  function handleParsed(h: string[], rows: Record<string, string>[]) {
+  function handleParsed(h: string[], rows: CsvRow[]) {
     setHeaders(h);
     setRawRows(rows);
     setMapping(guessColumnMapping(h));
@@ -53,12 +55,24 @@ export default function ImportPage() {
   function startImport(rows: BillInput[]) {
     setPendingRows(rows);
     setStep("importing");
-    importMutation.mutate(rows, { onSuccess: () => setStep("done") });
+    importMutation.mutate(rows, {
+      onSuccess: (result) => {
+        noteFailures(rows, result.errors);
+        setStep("done");
+      },
+    });
+  }
+
+  // Named by bill, since row numbers here don't count the ones skipped in the preview.
+  function noteFailures(rows: BillInput[], errors: ImportResult["errors"]) {
+    const failures = errors.map((e) => `${rows[e.rowIndex].payee}, due ${rows[e.rowIndex].dueDate}: ${e.message}`);
+    setFailedRows((previous) => [...previous, ...failures]);
   }
 
   function handleImport() {
     const validInputs = validatedRows.filter((r) => r.valid).map((r) => r.input);
     setImportedBeforeThisAttempt(0);
+    setFailedRows([]);
     startImport(validInputs);
   }
 
@@ -67,7 +81,8 @@ export default function ImportPage() {
       (importMutation.progress?.completedChunks ?? 0) * IMPORT_CHUNK_SIZE,
       pendingRows.length
     );
-    setImportedBeforeThisAttempt((prev) => prev + attempted);
+    setImportedBeforeThisAttempt((prev) => prev + (importMutation.progress?.inserted ?? 0));
+    noteFailures(pendingRows, importMutation.progress?.errors ?? []);
     startImport(pendingRows.slice(attempted));
   }
 
@@ -151,14 +166,12 @@ export default function ImportPage() {
         <div>
           <p>
             Imported {importedBeforeThisAttempt + importMutation.data.inserted} bills.{" "}
-            {importMutation.data.errors.length > 0 && `${importMutation.data.errors.length} rows failed.`}
+            {failedRows.length > 0 && `${failedRows.length} ${failedRows.length === 1 ? "row" : "rows"} failed.`}
           </p>
-          {importMutation.data.errors.length > 0 && (
+          {failedRows.length > 0 && (
             <ul>
-              {importMutation.data.errors.map((e) => (
-                <li key={e.rowIndex}>
-                  Row {e.rowIndex + 1}: {e.message}
-                </li>
+              {failedRows.map((failure, i) => (
+                <li key={i}>{failure}</li>
               ))}
             </ul>
           )}

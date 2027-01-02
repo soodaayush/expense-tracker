@@ -8,11 +8,12 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import { useEffect, useMemo, useState } from "react";
-import { useCreateBill, useDeleteBill, useUpdateBill } from "../../hooks/useBills";
+import { failureHint } from "../../api/client";
+import { isStillSaving, useCreateBill, useDeleteBill, useUpdateBill } from "../../hooks/useBills";
 import { useAddPayee, usePayeesQuery } from "../../hooks/usePayees";
 import { useAddPaymentMethod, usePaymentMethodsQuery } from "../../hooks/usePaymentMethods";
 import { formatQuarterLabel, quarterKey, todayISO } from "../../lib/dateUtils";
-import { sanitizeAmountInput } from "../../lib/numberInput";
+import { isAmount, sanitizeAmountInput } from "../../lib/numberInput";
 import { FREQUENCY_LABELS } from "../../lib/recurrence";
 import { Bill } from "../../types/bill";
 import { Frequency } from "../../types/recurringBill";
@@ -84,8 +85,12 @@ const columns: ColumnDef<Bill>[] = [
   {
     id: "amount",
     header: "Amount",
-    accessorFn: (b) => b.amount ?? "",
+    accessorFn: (b) => b.amount ?? undefined,
     enableSorting: true,
+    // Left to guess, the table compares amounts as text ("9" above "100") once one is missing.
+    sortingFn: "basic",
+    sortUndefined: "last",
+    sortDescFirst: true,
     cell: ({ row, table }) => (
       <EditableCell
         type="number"
@@ -106,6 +111,7 @@ const columns: ColumnDef<Bill>[] = [
       <DatePicker
         label="Due date"
         placeholder="Select date"
+        required
         value={row.original.dueDate}
         onCommit={(v) => gridMeta(table).patch(row.original.id, "dueDate", v)}
       />
@@ -177,14 +183,14 @@ const emptyDraft = {
 };
 
 export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; censored?: boolean }) {
-  const updateBill = useUpdateBill(({ id }) =>
-    setGridError(`Couldn't save your change to ${billName(id)}, so it was undone. Please try again.`)
+  const updateBill = useUpdateBill(({ id }, err) =>
+    setGridError(`Couldn't save your change to ${billName(id)}, so it was undone. ${failureHint(err)}`)
   );
-  const deleteBill = useDeleteBill((id) =>
-    setGridError(`Couldn't delete ${billName(id)}, so it was put back. Please try again.`)
+  const deleteBill = useDeleteBill((id, err) =>
+    setGridError(`Couldn't delete ${billName(id)}, so it was put back. ${failureHint(err)}`)
   );
-  const createBill = useCreateBill((input) => {
-    setGridError(`Couldn't add the ${input.payee} bill. Please try again.`);
+  const createBill = useCreateBill((input, err) => {
+    setGridError(`Couldn't add the ${input.payee} bill. ${failureHint(err)}`);
     setAddOpen(true);
     // Give back what was typed, unless the next bill has already been started.
     setDraft((current) =>
@@ -253,8 +259,17 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
     return bills.find((bill) => bill.id === id)?.payee ?? "that bill";
   }
 
-  function patch(id: string, field: string, value: string) {
+  function canChange(id: string): boolean {
+    if (isStillSaving(id)) {
+      setGridError(`The ${billName(id)} bill is still being saved. Try again in a moment.`);
+      return false;
+    }
     setGridError(null);
+    return true;
+  }
+
+  function patch(id: string, field: string, value: string) {
+    if (!canChange(id)) return;
     if (field === "amount") {
       updateBill.mutate({ id, patch: { amount: value === "" ? null : Number(value) } });
     } else if (field === "paidDate") {
@@ -279,8 +294,7 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
       addPaymentMethod: (name) => addPaymentMethod.mutate(name),
       patch,
       remove: (id) => {
-        setGridError(null);
-        deleteBill.mutate(id);
+        if (canChange(id)) deleteBill.mutate(id);
       },
     } satisfies GridMeta,
     state: { sorting },
@@ -297,6 +311,10 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
     }
     if (!draft.dueDate) {
       setGridError("Due date is required");
+      return;
+    }
+    if (draft.amount !== "" && !isAmount(draft.amount)) {
+      setGridError("Amount must be a number");
       return;
     }
     createBill.mutate({
@@ -427,6 +445,7 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
             id="add-due-date"
             label="Due date"
             placeholder="Select date"
+            required
             value={draft.dueDate}
             onCommit={(v) => setDraft((d) => ({ ...d, dueDate: v }))}
           />
@@ -519,7 +538,7 @@ export default function BillsGrid({ bills, censored = false }: { bills: Bill[]; 
           {quarterBills.length === 0 && (
             <tr>
               <td colSpan={columns.length} className="empty-state">
-                {filteredBills.length === 0 ? "No bills yet." : "No bills in this quarter."}
+                {bills.length === 0 ? "No bills yet." : "No bills match your search or filter."}
               </td>
             </tr>
           )}

@@ -51,56 +51,62 @@ export default function ManagePaymentMethodsPage() {
         </div>
       )}
 
-      <div className="grid-wrapper">
-        <div className="table-scroll">
-          <table className="bills-table">
-            <thead>
-              <tr>
-                <th>Payment method</th>
-                <th>Bills</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {paymentMethods.map((paymentMethod) => (
-                <tr key={paymentMethod.id}>
-                  <td>
-                    <EditableCell
-                      label="Payment method name"
-                      value={paymentMethod.name}
-                      onCommit={(name) => handleRename(paymentMethod.id, name)}
-                    />
-                  </td>
-                  <td>{billCountFor(paymentMethod.id)}</td>
-                  <td>
-                    {confirmingId === paymentMethod.id ? (
-                      <span className="row-confirm">
-                        <button className="btn-chip btn-chip-danger" onClick={() => handleDelete(paymentMethod.id)}>
-                          Confirm
-                        </button>
-                        <button className="btn-chip" onClick={() => setConfirmingId(null)}>
-                          Cancel
-                        </button>
-                      </span>
-                    ) : (
-                      <button className="btn-chip" onClick={() => setConfirmingId(paymentMethod.id)}>
-                        Delete
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-              {paymentMethods.length === 0 && (
+      {paymentMethodsQuery.isLoading && <p>Loading…</p>}
+      {paymentMethodsQuery.isError && <p className="auth-error">Failed to load payment methods. {paymentMethodsQuery.error.message}</p>}
+
+      {paymentMethodsQuery.data && (
+        <div className="grid-wrapper">
+          <div className="table-scroll">
+            <table className="bills-table names-table">
+              <thead>
                 <tr>
-                  <td colSpan={3} className="empty-state">
-                    No payment methods yet.
-                  </td>
+                  <th>Payment method</th>
+                  <th>Bills</th>
+                  <th></th>
                 </tr>
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {paymentMethods.map((paymentMethod) => (
+                  <tr key={paymentMethod.id}>
+                    <td>
+                      <EditableCell
+                        label="Payment method name"
+                        maxLength={200}
+                        value={paymentMethod.name}
+                        onCommit={(name) => handleRename(paymentMethod.id, name)}
+                      />
+                    </td>
+                    <td>{billsQuery.data && billCountFor(paymentMethod.id)}</td>
+                    <td>
+                      {confirmingId === paymentMethod.id ? (
+                        <span className="row-confirm">
+                          <button className="btn-chip btn-chip-danger" onClick={() => handleDelete(paymentMethod.id)}>
+                            Confirm
+                          </button>
+                          <button className="btn-chip" onClick={() => setConfirmingId(null)}>
+                            Cancel
+                          </button>
+                        </span>
+                      ) : (
+                        <button className="btn-chip" onClick={() => setConfirmingId(paymentMethod.id)}>
+                          Delete
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {paymentMethods.length === 0 && (
+                  <tr>
+                    <td colSpan={3} className="empty-state">
+                      No payment methods yet.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

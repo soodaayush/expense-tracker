@@ -18,7 +18,10 @@ export default function NotificationsPage() {
   const [loaded, setLoaded] = useState(false);
   const [email, setEmail] = useState("");
   const [enabled, setEnabled] = useState(false);
-  const [leadDays, setLeadDays] = useState(3);
+  // Text, so the box can be emptied while typing a new number.
+  const [leadDaysText, setLeadDaysText] = useState("3");
+  const leadDays = Number(leadDaysText);
+  const leadDaysValid = leadDaysText.trim() !== "" && Number.isInteger(leadDays) && leadDays >= 0 && leadDays <= 90;
   const [timeZone, setTimeZone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
 
@@ -29,8 +32,9 @@ export default function NotificationsPage() {
     const p = preferencesQuery.data;
     setEmail(p.email ?? "");
     setEnabled(p.enabled);
-    setLeadDays(p.leadDays);
-    setTimeZone(p.timeZone);
+    setLeadDaysText(String(p.leadDays));
+    // Nothing saved yet, so keep the browser's own time zone over the server's default.
+    if (p.email !== null || p.enabled) setTimeZone(p.timeZone);
     setLoaded(true);
   }, [preferencesQuery.data, loaded]);
 
@@ -40,6 +44,11 @@ export default function NotificationsPage() {
 
     if (enabled && !trimmedEmail) {
       setMessage({ text: "An email address is required to enable notifications.", error: true });
+      return;
+    }
+
+    if (!leadDaysValid) {
+      setMessage({ text: "Days before the due date must be a whole number from 0 to 90.", error: true });
       return;
     }
 
@@ -92,15 +101,15 @@ export default function NotificationsPage() {
           </div>
 
           <div className="settings-field">
-            <label htmlFor="notif-lead-days">Recurring reminder T - x (days)</label>
+            <label htmlFor="notif-lead-days">Remind me this many days before</label>
             <div className="settings-inline-field">
               <input
                 id="notif-lead-days"
                 type="number"
                 min={0}
                 max={90}
-                value={leadDays}
-                onChange={(e) => setLeadDays(Number(e.target.value))}
+                value={leadDaysText}
+                onChange={(e) => setLeadDaysText(e.target.value)}
               />
               <span>days</span>
             </div>
@@ -109,7 +118,7 @@ export default function NotificationsPage() {
           <div className="settings-field">
             <label htmlFor="notif-timezone">Time zone</label>
             <select id="notif-timezone" value={timeZone} onChange={(e) => setTimeZone(e.target.value)}>
-              {TIME_ZONES.map((tz) => (
+              {(TIME_ZONES.includes(timeZone) ? TIME_ZONES : [timeZone, ...TIME_ZONES]).map((tz) => (
                 <option key={tz} value={tz}>
                   {tz}
                 </option>
@@ -118,9 +127,13 @@ export default function NotificationsPage() {
           </div>
 
           <p className="settings-hint">
-            You'll be reminded about each bill once,{" "}
-            {leadDays === 0 ? "on its due date" : `${leadDays} day${leadDays === 1 ? "" : "s"} before it's due`}. Reminders
-            for the same day come in one email, around 9:00 AM in your time zone.
+            You'll be reminded about each bill once
+            {leadDaysValid &&
+              (leadDays === 0 ? ", on its due date" : `, ${leadDays} day${leadDays === 1 ? "" : "s"} before it's due`)}
+            . Reminders for the same day come in one email, around 9:00 AM in your time zone.
+            {leadDaysValid &&
+              leadDays > 7 &&
+              " Recurring bills are only added a week ahead, so you'll hear about those about 7 days before."}
           </p>
 
           <button className="btn btn-primary" onClick={handleSave} disabled={updatePreferences.isPending}>

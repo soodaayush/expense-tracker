@@ -20,13 +20,13 @@ export default function CategoryBarList({ title, bars, full, emptyLabel }: Categ
       ) : (
         <>
           <div className="bar-list">
-            {bars.map((c) => (
-              <div className="bar-row" key={c.name}>
+            {bars.map((c, i) => (
+              <div className="bar-row" key={i}>
                 <span className="bar-label" title={c.name}>
                   {c.name}
                 </span>
                 <div className="bar-track">
-                  <div className="bar-fill" style={{ width: `${(c.total / max) * 100}%` }} />
+                  <div className="bar-fill" style={{ width: `${(Math.max(c.total, 0) / max) * 100}%` }} />
                 </div>
                 <span className="bar-value">{currency.format(c.total)}</span>
               </div>

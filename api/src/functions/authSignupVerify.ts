@@ -4,12 +4,12 @@ import { HttpError } from "../lib/errors";
 import { withCookies } from "../lib/http";
 import { clearPendingSignupCookie, createSessionCookie, readPendingSignupCookie } from "../lib/session";
 import { createCredential, createUser } from "../lib/db";
-import { verifyRegistration } from "../lib/webauthn";
+import { cleanLabel, verifyRegistration } from "../lib/webauthn";
 import { withErrors } from "../middleware/withAuth";
 
 interface SignupVerifyBody {
   response: RegistrationResponseJSON;
-  deviceLabel?: string;
+  deviceLabel?: unknown;
 }
 
 app.http("authSignupVerify", {
@@ -17,7 +17,8 @@ app.http("authSignupVerify", {
   route: "auth/signup/verify",
   authLevel: "anonymous",
   handler: withErrors(async (request) => {
-    const body = (await request.json()) as SignupVerifyBody;
+    const body = (await request.json().catch(() => null)) as SignupVerifyBody | null;
+    if (!body?.response) throw new HttpError(400, "registration_not_verified");
 
     const pending = readPendingSignupCookie(request);
     if (!pending) throw new HttpError(400, "missing_or_expired_challenge");
@@ -36,7 +37,7 @@ app.http("authSignupVerify", {
       publicKey: Buffer.from(credential.publicKey).toString("base64url"),
       counter: credential.counter,
       transports: credential.transports,
-      deviceLabel: body.deviceLabel?.trim() || "Unnamed device",
+      deviceLabel: cleanLabel(body.deviceLabel) ?? "Unnamed device",
       createdAt: new Date().toISOString(),
     });
 

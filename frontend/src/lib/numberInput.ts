@@ -1,3 +1,8 @@
+// Sanitized text can still be half-typed, like "-" or ".".
+export function isAmount(value: string): boolean {
+  return /\d/.test(value) && Number.isFinite(Number(value));
+}
+
 // Native `type="number"` inputs silently blank out on several intermediate keystrokes
 // (typing "-", or certain decimal states) and allow currency-irrelevant characters like
 // "e". Sanitizing a plain text input by hand gives predictable, currency-appropriate typing.

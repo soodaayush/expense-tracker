@@ -4,12 +4,12 @@ import { HttpError } from "../lib/errors";
 import { readChallengeCookie, clearChallengeCookie } from "../lib/session";
 import { withCookies } from "../lib/http";
 import { createCredential } from "../lib/db";
-import { verifyRegistration } from "../lib/webauthn";
+import { cleanLabel, verifyRegistration } from "../lib/webauthn";
 import { withAuth } from "../middleware/withAuth";
 
 interface DevicesVerifyBody {
   response: RegistrationResponseJSON;
-  deviceLabel?: string;
+  deviceLabel?: unknown;
 }
 
 app.http("authDevicesVerify", {
@@ -17,7 +17,8 @@ app.http("authDevicesVerify", {
   route: "auth/devices/verify",
   authLevel: "anonymous",
   handler: withAuth(async (request, _context, session) => {
-    const body = (await request.json()) as DevicesVerifyBody;
+    const body = (await request.json().catch(() => null)) as DevicesVerifyBody | null;
+    if (!body?.response) throw new HttpError(400, "registration_not_verified");
 
     const challenge = readChallengeCookie(request);
     if (!challenge) throw new HttpError(400, "missing_or_expired_challenge");
@@ -34,7 +35,7 @@ app.http("authDevicesVerify", {
       publicKey: Buffer.from(credential.publicKey).toString("base64url"),
       counter: credential.counter,
       transports: credential.transports,
-      deviceLabel: body.deviceLabel?.trim() || "Unnamed device",
+      deviceLabel: cleanLabel(body.deviceLabel) ?? "Unnamed device",
       createdAt: new Date().toISOString(),
     });
 

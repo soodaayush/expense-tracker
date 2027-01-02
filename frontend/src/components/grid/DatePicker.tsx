@@ -18,9 +18,10 @@ interface DatePickerProps {
   id?: string;
   label?: string;
   placeholder?: string;
+  required?: boolean; // leaves out Clear
 }
 
-export default function DatePicker({ value, onCommit, id, label, placeholder }: DatePickerProps) {
+export default function DatePicker({ value, onCommit, id, label, placeholder, required = false }: DatePickerProps) {
   const [open, setOpen] = useState(false);
   const selected = parseISODate(value);
   const [viewMonth, setViewMonth] = useState(() => startOfMonth(selected ?? new Date()));
@@ -42,8 +43,15 @@ export default function DatePicker({ value, onCommit, id, label, placeholder }: 
       if (popoverRef.current?.contains(target)) return;
       setOpen(false);
     }
+    function handleEscape(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleEscape);
+    };
   }, [open]);
 
   function pick(date: Date) {
@@ -73,9 +81,10 @@ export default function DatePicker({ value, onCommit, id, label, placeholder }: 
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
             setOpen((o) => !o);
-          } else if (e.key === "Escape") {
-            setOpen(false);
           }
+        }}
+        onBlur={(e) => {
+          if (e.relatedTarget && !popoverRef.current?.contains(e.relatedTarget)) setOpen(false);
         }}
       >
         {formatDisplayDate(value) || placeholder || ""}
@@ -138,7 +147,7 @@ export default function DatePicker({ value, onCommit, id, label, placeholder }: 
             <button type="button" className="btn-link" onClick={() => pick(new Date())}>
               Today
             </button>
-            {value && (
+            {value && !required && (
               <button
                 type="button"
                 className="btn-link"

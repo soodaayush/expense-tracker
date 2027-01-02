@@ -61,6 +61,21 @@ export function getPool(): Promise<ConnectionPool> {
   return poolPromise;
 }
 
+const DEADLOCK = 1205;
+
+// When two saves block each other, the database cancels one, undoes it and asks for it to be rerun.
+// Only for work that is a single transaction, so that running it again can't save anything twice.
+async function retryDeadlocks<T>(work: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await work();
+    } catch (err) {
+      if ((err as { number?: number }).number !== DEADLOCK || attempt === 5) throw err;
+      await new Promise((resolve) => setTimeout(resolve, Math.random() * 50 * attempt));
+    }
+  }
+}
+
 // Dates round-trip as "YYYY-MM-DD" strings at the API boundary; SQL's DATE columns
 // have no time component, so constructing/reading at UTC midnight is safe and stable.
 function parseDateOnly(value: string): Date {
@@ -180,91 +195,57 @@ export async function createBill(userId: string, input: BillInput): Promise<Bill
   return getBillById(userId, id);
 }
 
+// Maps each name to its id, adding the ones that don't exist yet. The database does all the matching:
+// its idea of "the same name" isn't quite JavaScript's (it treats "Straße" and "Strasse" as equal),
+// and any disagreement would break the unique constraint and fail the whole batch.
+async function findOrCreateIds(
+  transaction: sql.Transaction,
+  table: "dbo.Payees" | "dbo.PaymentMethods",
+  userId: string,
+  names: string[]
+): Promise<Map<string, string>> {
+  const unique = [...new Set(names)];
+  if (unique.length === 0) return new Map();
+  const result = await new sql.Request(transaction)
+    .input("userId", sql.UniqueIdentifier, userId)
+    .input("names", sql.NVarChar(sql.MAX), JSON.stringify(unique))
+    .query(
+      `SET NOCOUNT ON;
+       DECLARE @wanted TABLE (position INT PRIMARY KEY, name NVARCHAR(200) COLLATE DATABASE_DEFAULT);
+       INSERT INTO @wanted SELECT CAST([key] AS INT), [value] FROM OPENJSON(@names);
+
+       INSERT INTO ${table} (id, user_id, name)
+       SELECT NEWID(), @userId, MIN(w.name)
+       FROM @wanted w
+       WHERE NOT EXISTS (
+         SELECT 1 FROM ${table} t WITH (UPDLOCK, HOLDLOCK) WHERE t.user_id = @userId AND t.name = w.name
+       )
+       GROUP BY w.name;
+
+       SELECT w.position, t.id FROM @wanted w JOIN ${table} t ON t.user_id = @userId AND t.name = w.name;`
+    );
+  return new Map(result.recordset.map((row) => [unique[row.position], row.id as string]));
+}
+
 // Bulk path for CSV import: one bulk-copy round-trip per table instead of one INSERT per row,
 // wrapped in a transaction so a chunk either fully lands or fully rolls back (safe to retry).
 export async function bulkCreateBills(userId: string, rows: BillInput[]): Promise<{ inserted: number }> {
   if (rows.length === 0) return { inserted: 0 };
+  return retryDeadlocks(() => insertBills(userId, rows));
+}
 
+async function insertBills(userId: string, rows: BillInput[]): Promise<{ inserted: number }> {
   const pool = await getPool();
   const transaction = new sql.Transaction(pool);
   await transaction.begin();
   try {
-    // Keyed by lowercased name to match the DB's case-insensitive collation — a plain JS Set
-    // would let e.g. "Verizon" and "VERIZON" in the same chunk both look distinct, one of which
-    // would then collide with the other on insert and abort the whole chunk's bulk copy.
-    const nameByKey = new Map<string, string>();
-    for (const row of rows) {
-      const trimmed = row.payee.trim();
-      const key = trimmed.toLowerCase();
-      if (!nameByKey.has(key)) nameByKey.set(key, trimmed);
-    }
-
-    const idByKey = new Map<string, string>();
-    if (nameByKey.size > 0) {
-      const names = [...nameByKey.values()];
-      const existingRequest = new sql.Request(transaction).input("userId", sql.UniqueIdentifier, userId);
-      names.forEach((name, i) => existingRequest.input(`p${i}`, sql.NVarChar(400), name));
-      const existing = await existingRequest.query(
-        `SELECT id, name FROM dbo.Payees WHERE user_id = @userId AND name IN (${names
-          .map((_, i) => `@p${i}`)
-          .join(", ")})`
-      );
-      for (const r of existing.recordset) idByKey.set((r.name as string).toLowerCase(), r.id as string);
-
-      const newKeys = [...nameByKey.keys()].filter((key) => !idByKey.has(key));
-      if (newKeys.length > 0) {
-        const payeeTable = new sql.Table("dbo.Payees");
-        payeeTable.create = false;
-        payeeTable.columns.add("id", sql.UniqueIdentifier, { nullable: false });
-        payeeTable.columns.add("user_id", sql.UniqueIdentifier, { nullable: false });
-        payeeTable.columns.add("name", sql.NVarChar(400), { nullable: false });
-        for (const key of newKeys) {
-          const id = randomUUID();
-          payeeTable.rows.add(id, userId, nameByKey.get(key));
-          idByKey.set(key, id);
-        }
-        await new sql.Request(transaction).bulk(payeeTable);
-      }
-    }
-
-    // Same find-or-create-by-name dance as payees above, but keyed off the rows that actually
-    // specify a payment method — most import rows won't, so this stays empty for those.
-    const paymentMethodNameByKey = new Map<string, string>();
-    for (const row of rows) {
-      if (!row.paymentMethod) continue;
-      const trimmed = row.paymentMethod.trim();
-      if (!trimmed) continue;
-      const key = trimmed.toLowerCase();
-      if (!paymentMethodNameByKey.has(key)) paymentMethodNameByKey.set(key, trimmed);
-    }
-
-    const paymentMethodIdByKey = new Map<string, string>();
-    if (paymentMethodNameByKey.size > 0) {
-      const names = [...paymentMethodNameByKey.values()];
-      const existingRequest = new sql.Request(transaction).input("userId", sql.UniqueIdentifier, userId);
-      names.forEach((name, i) => existingRequest.input(`pm${i}`, sql.NVarChar(200), name));
-      const existing = await existingRequest.query(
-        `SELECT id, name FROM dbo.PaymentMethods WHERE user_id = @userId AND name IN (${names
-          .map((_, i) => `@pm${i}`)
-          .join(", ")})`
-      );
-      for (const r of existing.recordset) paymentMethodIdByKey.set((r.name as string).toLowerCase(), r.id as string);
-
-      const newKeys = [...paymentMethodNameByKey.keys()].filter((key) => !paymentMethodIdByKey.has(key));
-      if (newKeys.length > 0) {
-        const paymentMethodTable = new sql.Table("dbo.PaymentMethods");
-        paymentMethodTable.create = false;
-        paymentMethodTable.columns.add("id", sql.UniqueIdentifier, { nullable: false });
-        paymentMethodTable.columns.add("user_id", sql.UniqueIdentifier, { nullable: false });
-        paymentMethodTable.columns.add("name", sql.NVarChar(200), { nullable: false });
-        for (const key of newKeys) {
-          const id = randomUUID();
-          paymentMethodTable.rows.add(id, userId, paymentMethodNameByKey.get(key));
-          paymentMethodIdByKey.set(key, id);
-        }
-        await new sql.Request(transaction).bulk(paymentMethodTable);
-      }
-    }
+    const payeeIds = await findOrCreateIds(transaction, "dbo.Payees", userId, rows.map((row) => row.payee));
+    const paymentMethodIds = await findOrCreateIds(
+      transaction,
+      "dbo.PaymentMethods",
+      userId,
+      rows.flatMap((row) => row.paymentMethod ?? [])
+    );
 
     const billsTable = new sql.Table("dbo.Bills");
     billsTable.create = false;
@@ -277,16 +258,11 @@ export async function bulkCreateBills(userId: string, rows: BillInput[]): Promis
     billsTable.columns.add("paid_date", sql.Date, { nullable: true });
     billsTable.columns.add("notes", sql.NVarChar(sql.MAX), { nullable: false });
     for (const row of rows) {
-      const trimmed = row.payee.trim();
-      const payeeId = idByKey.get(trimmed.toLowerCase())!;
-      const paymentMethodId = row.paymentMethod?.trim()
-        ? paymentMethodIdByKey.get(row.paymentMethod.trim().toLowerCase())!
-        : null;
       billsTable.rows.add(
         randomUUID(),
         userId,
-        payeeId,
-        paymentMethodId,
+        payeeIds.get(row.payee)!,
+        row.paymentMethod ? paymentMethodIds.get(row.paymentMethod)! : null,
         row.amount,
         parseDateOnly(row.dueDate),
         row.paidDate ? parseDateOnly(row.paidDate) : null,
@@ -298,7 +274,9 @@ export async function bulkCreateBills(userId: string, rows: BillInput[]): Promis
     await transaction.commit();
     return { inserted: rows.length };
   } catch (err) {
-    await transaction.rollback();
+    // A failed statement usually ends the transaction already, and rolling back then throws too,
+    // which would hide what actually went wrong.
+    await transaction.rollback().catch(() => {});
     throw err;
   }
 }
@@ -398,7 +376,7 @@ export async function createRecurringBill(userId: string, input: BillInput, freq
   const paymentMethodId = input.paymentMethod
     ? (await findOrCreatePaymentMethodId(userId, input.paymentMethod)).id
     : null;
-  await pool
+  await retryDeadlocks(() => pool
     .request()
     .input("billId", sql.UniqueIdentifier, billId)
     .input("recurringId", sql.UniqueIdentifier, randomUUID())
@@ -416,13 +394,16 @@ export async function createRecurringBill(userId: string, input: BillInput, freq
        WHILE dbo.RecurringDueDate(@dueDate, @frequency, @next) < @today SET @next += 1;
 
        BEGIN TRANSACTION;
+       -- CreateUpcomingBills looks through everyone's schedules, so two people adding one at the
+       -- same moment would block each other. This makes them take turns.
+       EXEC sp_getapplock @Resource = 'RecurringBills', @LockMode = 'Exclusive', @LockTimeout = 10000;
        INSERT INTO dbo.Bills (id, user_id, payee_id, payment_method_id, amount, due_date, paid_date, notes)
        VALUES (@billId, @userId, @payeeId, @paymentMethodId, @amount, @dueDate, @paidDate, @notes);
        INSERT INTO dbo.RecurringBills (id, user_id, payee_id, payment_method_id, amount, notes, frequency, start_date, next_occurrence)
        VALUES (@recurringId, @userId, @payeeId, @paymentMethodId, @amount, @notes, @frequency, @dueDate, @next);
        EXEC dbo.CreateUpcomingBills @userId = @userId;
        COMMIT TRANSACTION;`
-    );
+    ));
   return getBillById(userId, billId);
 }
 
@@ -792,7 +773,7 @@ export async function saveNotificationPreferences(
     .input("timeZone", sql.NVarChar(100), prefs.timeZone)
     .input("updatedAt", sql.DateTime2, new Date())
     .query(
-      `MERGE dbo.NotificationPreferences AS target
+      `MERGE dbo.NotificationPreferences WITH (HOLDLOCK) AS target
        USING (SELECT @userId AS user_id) AS src
        ON target.user_id = src.user_id
        WHEN MATCHED THEN
